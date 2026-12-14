@@ -1,16 +1,86 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#111a35"><title>睡梦世界</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0%,#344879,#182344 48%,#0d142b);color:#f5f4ff;font-family:system-ui,-apple-system,"Noto Sans SC",sans-serif;min-height:100vh}.app{max-width:520px;margin:auto;padding:18px 16px 30px}.top{display:flex;justify-content:space-between;align-items:center;margin:4px 2px 16px}.brand{font-weight:800;font-size:21px}.stats{display:flex;gap:7px}.pill{background:#ffffff14;border:1px solid #ffffff20;border-radius:20px;padding:7px 10px;font-size:12px;color:#ffe7a2}.scene{height:225px;border-radius:25px;position:relative;overflow:hidden;background:linear-gradient(#263b70,#455b83 62%,#263d55 63%,#1d3345);box-shadow:0 16px 40px #050a1d80;border:1px solid #ffffff20;text-align:center}.moon{position:absolute;right:35px;top:24px;width:58px;height:58px;border-radius:50%;background:#fff0bd;box-shadow:0 0 35px #ffe6a877}.star{position:absolute;color:#fff4c8;animation:twinkle 2s infinite alternate}.s1{left:12%;top:23%}.s2{left:32%;top:12%}.s3{right:25%;top:42%}.hill{position:absolute;bottom:-45px;width:120%;height:130px;left:-10%;border-radius:50% 50% 0 0;background:#315a58}.back{bottom:-25px;background:#3d6c68;left:-30%;height:105px}.house{position:absolute;bottom:55px;left:50%;transform:translateX(-50%);font-size:76px;filter:drop-shadow(0 8px 7px #10192a88)}.tree{position:absolute;bottom:42px;font-size:48px}.t1{left:12%}.t2{right:10%;font-size:56px}.scene-label{position:absolute;left:16px;top:15px;font-size:12px;color:#dce7ff;background:#111a3577;padding:6px 10px;border-radius:20px}.card{background:linear-gradient(145deg,#202f59,#192546);border:1px solid #ffffff1a;border-radius:21px;padding:16px;margin-top:13px;box-shadow:0 8px 24px #060b1b55}h2{font-size:17px;margin:0 0 8px}.sub{color:#aab7d7;font-size:13px;line-height:1.55}.big{font-size:29px;font-weight:800;margin:9px 0;color:#ffe5a0}.tabs{display:flex;gap:8px;margin:13px 0}.tab{flex:1;background:#ffffff0d;border:1px solid #ffffff20;color:#dbe4ff;border-radius:13px;padding:11px 5px;font-size:13px}.tab.active{background:#e8d18c;color:#352a20}.panel{display:none}.panel.active{display:block}button.action{border:0;border-radius:14px;padding:14px 12px;font-weight:750;font-size:15px;width:100%;margin-top:11px;background:linear-gradient(135deg,#ffe6a0,#f6bd62);color:#392b21}button.secondary{background:#ffffff12;color:#e8edff;border:1px solid #ffffff24}button:disabled{opacity:.4}.row{display:flex;gap:9px}.row button{flex:1}.progress{height:9px;background:#0c1530;border-radius:10px;overflow:hidden;margin:12px 0}.bar{height:100%;width:0;background:linear-gradient(90deg,#8de2c2,#ffe18b)}.reward{display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding:10px 12px;border-radius:13px;background:#ffffff0b;font-size:13px}.garden{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:12px}.plot{min-height:83px;border-radius:14px;background:#ffffff0b;border:1px dashed #ffffff30;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:12px;color:#c5d0ed;padding:8px}.plot strong{font-size:28px}.notice{font-size:11px;color:#9eaccd;line-height:1.5;margin-top:12px}.hidden{display:none!important}@keyframes twinkle{from{opacity:.35;transform:scale(.8)}to{opacity:1;transform:scale(1.15)}}
+:root{color-scheme:dark;--ink:#f7f3ff;--muted:#aeb9d8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -10%,#53699a 0,#26375f 34%,#111a35 75%);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans SC",sans-serif}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.22;background-image:radial-gradient(#fff .7px,transparent .8px);background-size:27px 27px;mask-image:linear-gradient(#000,transparent 75%)}
+.app{max-width:520px;margin:auto;padding:17px 15px 34px;position:relative}
+.top{display:flex;justify-content:space-between;align-items:center;margin:3px 2px 15px}
+.brand{font-weight:850;font-size:21px;letter-spacing:.3px;text-shadow:0 2px 18px #b5c8ff55}
+.stats{display:flex;gap:7px}.pill{background:#ffffff12;border:1px solid #ffffff25;border-radius:20px;padding:7px 11px;font-size:12px;color:#ffe7a2;box-shadow:inset 0 1px #ffffff12}
+.scene{height:260px;border-radius:25px;position:relative;overflow:hidden;background:linear-gradient(180deg,#101c43 0%,#263d6b 53%,#536c8a 100%);box-shadow:0 18px 48px #050a1d99,inset 0 0 0 1px #ffffff2b;border:1px solid #ffffff20}
+.scene:after{content:"";position:absolute;inset:auto 0 0;height:65px;background:linear-gradient(transparent,#101d31aa);pointer-events:none}
+.scene svg{position:absolute;width:100%;height:100%;inset:0}
+.scene-label{position:absolute;z-index:3;left:14px;top:13px;font-size:11px;letter-spacing:.4px;color:#e4eaff;background:#101a3977;border:1px solid #ffffff22;padding:7px 11px;border-radius:20px;backdrop-filter:blur(8px)}
+.starfield{position:absolute;inset:0;z-index:1;pointer-events:none}
+.star{position:absolute;color:#fff4d1;text-shadow:0 0 9px #fff2bd;animation:twinkle 2.8s ease-in-out infinite alternate}
+.star:nth-child(2n){animation-delay:.9s}.star:nth-child(3n){animation-delay:1.6s}
+.moon-glow{position:absolute;width:100px;height:100px;right:32px;top:12px;border-radius:50%;background:#ffe9b2;filter:blur(35px);opacity:.28;animation:glow 5s ease-in-out infinite}
+.tabs{display:flex;gap:8px;margin:14px 0}
+.tab{flex:1;background:#ffffff0b;border:1px solid #ffffff20;color:#dbe4ff;border-radius:14px;padding:12px 5px;font-size:13px;font-weight:650;box-shadow:inset 0 1px #ffffff0b;transition:.2s}
+.tab.active{background:linear-gradient(135deg,#ffe8b0,#dcae68);color:#392b21;border-color:#fff0c4;box-shadow:0 5px 18px #dcae6833}
+.panel{display:none}.panel.active{display:block}
+.card{background:linear-gradient(145deg,#26365fdd,#172443f5);border:1px solid #ffffff20;border-radius:21px;padding:17px;margin-top:13px;box-shadow:0 10px 28px #050b1e66,inset 0 1px #ffffff12;backdrop-filter:blur(12px)}
+h2{font-size:17px;margin:0 0 8px;letter-spacing:.2px}
+.sub{color:var(--muted);font-size:13px;line-height:1.65}
+.big{font-size:32px;font-weight:850;letter-spacing:1px;margin:12px 0;color:#ffe5a0;text-shadow:0 0 22px #ffcf7255;font-variant-numeric:tabular-nums}
+.reward{display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding:11px 12px;border-radius:13px;background:#ffffff0b;border:1px solid #ffffff0d;font-size:13px}
+.reward b{color:#fce5b2}
+button.action{border:0;border-radius:15px;padding:14px 12px;font-weight:800;font-size:15px;width:100%;margin-top:12px;background:linear-gradient(135deg,#ffedbd,#edbd72);color:#38291e;box-shadow:0 7px 18px #d99f4a33,inset 0 1px #fff9e6;transition:transform .15s,filter .15s}
+button.action:active,.tab:active{transform:scale(.985);filter:brightness(1.08)}
+button.secondary{background:linear-gradient(135deg,#ffffff17,#ffffff0a);color:#e8edff;border:1px solid #ffffff25;box-shadow:none}
+button:disabled{opacity:.38;box-shadow:none}
+.progress{height:9px;background:#0c1530;border-radius:10px;overflow:hidden;margin:13px 0;border:1px solid #ffffff12}
+.bar{height:100%;width:0;background:linear-gradient(90deg,#77e0c3,#ffe18b);box-shadow:0 0 14px #9ff0d477;border-radius:10px;transition:width .5s}
+.garden{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:14px}
+.plot{min-height:88px;border-radius:15px;background:linear-gradient(145deg,#ffffff10,#ffffff06);border:1px dashed #ffffff35;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:12px;color:#c5d0ed;padding:8px}
+.plot strong{font-size:30px;filter:drop-shadow(0 4px 5px #0005)}
+.notice{font-size:11px;color:#9eaccd;line-height:1.6;margin-top:13px}
+.hidden{display:none!important}
+@keyframes twinkle{from{opacity:.35;transform:scale(.8)}to{opacity:1;transform:scale(1.18)}}
+@keyframes glow{0%,100%{opacity:.2;transform:scale(.9)}50%{opacity:.38;transform:scale(1.12)}}
+@media(min-width:420px){.scene{height:285px}.app{padding-left:18px;padding-right:18px}}
 </style></head><body><main class="app">
-<div class="top"><div class="brand">🌙 睡梦世界</div><div class="stats"><div class="pill">💎 <span id="crystals">0</span></div><div class="pill">🌱 <span id="seeds">0</span></div></div></div>
-<section class="scene"><div class="moon"></div><span class="star s1">✦</span><span class="star s2">✧</span><span class="star s3">✦</span><div class="scene-label">我的小世界 · <span id="sceneLevel">Lv.1</span></div><div class="hill back"></div><div class="hill"></div><div class="tree t1">🌳</div><div class="tree t2">🌲</div><div class="house">🏡</div></section>
+<div class="top"><div class="brand">🌙 梦境小镇</div><div class="stats"><div class="pill">💎 <span id="crystals">0</span></div><div class="pill">🌱 <span id="seeds">0</span></div></div></div>
+<section class="scene">
+<div class="moon-glow"></div><div class="starfield"><span class="star" style="left:13%;top:24%">✦</span><span class="star" style="left:32%;top:14%">✧</span><span class="star" style="left:56%;top:29%">·</span><span class="star" style="left:77%;top:18%">✦</span><span class="star" style="left:88%;top:43%">·</span><span class="star" style="left:43%;top:43%">✧</span><span class="star" style="left:21%;top:51%">·</span></div>
+<div class="scene-label">我的梦境小镇 · <span id="sceneLevel">Lv.1</span></div>
+<svg viewBox="0 0 520 285" preserveAspectRatio="xMidYMid slice" aria-label="月光下的梦境小屋">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#111d43"/><stop offset=".62" stop-color="#405b82"/><stop offset="1" stop-color="#78909a"/></linearGradient>
+<radialGradient id="moon"><stop stop-color="#fff8d9"/><stop offset=".75" stop-color="#ffe7ad"/><stop offset="1" stop-color="#e6c88c"/></radialGradient>
+<linearGradient id="hillA" x2="0" y2="1"><stop stop-color="#345d67"/><stop offset="1" stop-color="#193b4a"/></linearGradient>
+<linearGradient id="hillB" x2="0" y2="1"><stop stop-color="#47746e"/><stop offset="1" stop-color="#244b50"/></linearGradient>
+<linearGradient id="wall" x2="0" y2="1"><stop stop-color="#f2d5a5"/><stop offset="1" stop-color="#b77e67"/></linearGradient>
+<linearGradient id="roof" x2="0" y2="1"><stop stop-color="#78658d"/><stop offset="1" stop-color="#453e69"/></linearGradient>
+<filter id="soft"><feGaussianBlur stdDeviation="9"/></filter>
+</defs>
+<rect width="520" height="285" fill="url(#sky)"/>
+<circle cx="414" cy="68" r="46" fill="#ffe9b2" opacity=".16" filter="url(#soft)"/><circle cx="414" cy="68" r="27" fill="url(#moon)"/>
+<path d="M0 174L78 91l64 76 72-93 84 103 64-77 77 79 81-75v181H0Z" fill="#273c62" opacity=".85"/>
+<path d="M0 205l85-66 63 47 79-74 82 79 65-48 70 52 76-61v151H0Z" fill="#344e68"/>
+<path d="M0 209q95-42 184 3t172-3q83-39 164 5v71H0Z" fill="url(#hillA)"/>
+<path d="M0 242q98-48 204-9t183-4q76-32 133 1v55H0Z" fill="url(#hillB)"/>
+<g opacity=".95"><path d="M72 220l-20-45h13l-18-34h15l-23-40 41 0-23 40h15l-18 34h13l-20 45Z" fill="#183d43"/><rect x="68" y="215" width="8" height="20" fill="#493b3a"/><path d="M454 225l-20-47h13l-18-33h14l-21-38h39l-21 38h14l-18 33h13l-20 47Z" fill="#1b4144"/><rect x="450" y="220" width="8" height="18" fill="#493b3a"/></g>
+<ellipse cx="265" cy="246" rx="105" ry="17" fill="#0b1c2b" opacity=".4"/>
+<g transform="translate(183 130)">
+<path d="M5 54L81 0l82 54v89H5Z" fill="url(#wall)" stroke="#f6ddb6" stroke-width="2"/>
+<path d="M-7 58L81-7l91 65-10 10L81 12 3 68Z" fill="url(#roof)" stroke="#a99ab5" stroke-width="2"/>
+<path d="M22 51h34v37H22z" fill="#f7cf86" stroke="#805e59" stroke-width="5"/><path d="M39 51v37M22 69h34" stroke="#8a6158" stroke-width="3"/>
+<path d="M105 51h34v37h-34z" fill="#f7cf86" stroke="#805e59" stroke-width="5"/><path d="M122 51v37M105 69h34" stroke="#8a6158" stroke-width="3"/>
+<path d="M65 94h34v49H65z" fill="#624b58" stroke="#e5c69c" stroke-width="3"/><circle cx="91" cy="119" r="2" fill="#ffe5a0"/>
+<path d="M81 0v-22h17V8" fill="#5b506b" stroke="#bca8ae" stroke-width="3"/><path d="M96-20q17-16 4-28" fill="none" stroke="#c6d1df" stroke-width="4" opacity=".35"/>
+</g>
+<g fill="#f6cf83" opacity=".9"><circle cx="155" cy="223" r="2"/><circle cx="365" cy="211" r="2"/><circle cx="131" cy="249" r="1.7"/><circle cx="389" cy="246" r="1.8"/></g>
+<path d="M0 270q100-15 190 0t170 0 160 0v15H0Z" fill="#173541" opacity=".8"/>
+</svg></section>
 <div class="tabs"><button class="tab active" data-tab="sleep">🌙 睡眠</button><button class="tab" data-tab="garden">🌱 花园</button><button class="tab" data-tab="world">🏡 世界</button></div>
-<section id="sleep" class="panel active"><div class="card" id="startCard"><h2>今晚，早点回到梦里</h2><div class="sub">开始睡眠计时后，放下手机。明早回来领取奖励。计时会在应用关闭后继续按时间计算。</div><div class="reward"><span>睡眠目标</span><b>建议 7–9 小时</b></div><button class="action" id="startBtn">🌙 开始今晚的睡眠</button><div class="notice">本版本使用开始与结束时间计算时长，不会监控手机或读取真实睡眠数据。</div></div>
+<section id="sleep" class="panel active"><div class="card" id="startCard"><h2>月光已经亮起，今晚好好休息</h2><div class="sub">开始睡眠计时后，放下手机。明早回来领取奖励。计时会在应用关闭后继续按时间计算。</div><div class="reward"><span>今晚的小目标</span><b>建议 7–9 小时</b></div><button class="action" id="startBtn">🌙 开始今晚的睡眠</button><div class="notice">本版本使用开始与结束时间计算时长，不会监控手机或读取真实睡眠数据。</div></div>
 <div class="card hidden" id="activeCard"><h2>🌌 梦境正在生长</h2><div class="big" id="timer">00:00:00</div><div class="sub" id="sleepStatus">放下手机，好好休息。</div><div class="progress"><div class="bar" id="bar"></div></div><div class="reward"><span>预计奖励</span><b id="estimate">💎 0 · 🌱 0</b></div><button class="action" id="wakeBtn">🌅 醒来，领取奖励</button><button class="action secondary" id="cancelBtn">取消本次计时</button><div class="notice">少于3小时无奖励；奖励最多按9小时计算。请勿把计时当作医疗睡眠监测。</div></div>
 <div class="card"><h2>睡眠奖励规则</h2><div class="reward"><span>少于3小时</span><b>无奖励</b></div><div class="reward"><span>3–6小时</span><b>每小时2颗水晶</b></div><div class="reward"><span>6–9小时</span><b>额外种子奖励</b></div></div></section>
-<section id="garden" class="panel"><div class="card"><h2>🌱 梦境花园</h2><div class="sub">用睡眠获得的种子种下植物。每一株都是好好休息的成果。</div><div class="garden" id="plots"></div><button class="action" id="plantBtn">种下一颗种子（🌱 1）</button></div></section>
-<section id="world" class="panel"><div class="card"><h2>🏡 我的小世界</h2><div class="sub">积累睡眠与种植，让小镇慢慢成长。</div><div class="reward"><span>世界等级</span><b id="level">Lv.1</b></div><div class="reward"><span>累计睡眠</span><b id="total">0 小时</b></div><div class="reward"><span>已种植</span><b id="planted">0 株</b></div><div class="reward"><span>累计睡眠夜数</span><b id="nights">0 晚</b></div><button class="action secondary" id="resetBtn">重置游戏数据</button></div></section>
+<section id="garden" class="panel"><div class="card"><h2>🌱 月光花园</h2><div class="sub">用睡眠获得的种子种下植物。每一株都是好好休息的成果。</div><div class="garden" id="plots"></div><button class="action" id="plantBtn">种下梦境植物 · 1 颗种子</button></div></section>
+<section id="world" class="panel"><div class="card"><h2>🏡 我的梦境小镇</h2><div class="sub">积累睡眠与种植，让小镇慢慢成长。</div><div class="reward"><span>世界等级</span><b id="level">Lv.1</b></div><div class="reward"><span>累计睡眠</span><b id="total">0 小时</b></div><div class="reward"><span>已种植</span><b id="planted">0 株</b></div><div class="reward"><span>累计睡眠夜数</span><b id="nights">0 晚</b></div><button class="action secondary" id="resetBtn">重置游戏数据</button></div></section>
 </main><script>
 (()=>{const $=id=>document.getElementById(id);let data;try{data=JSON.parse(localStorage.getItem('dreamWorldSave')||'null')}catch(e){}if(!data)data={crystals:0,seeds:2,start:null,total:0,planted:0,nights:0};
 function save(){localStorage.setItem('dreamWorldSave',JSON.stringify(data));render()}
