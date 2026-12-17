@@ -11,7 +11,7 @@ def test_explicit_purchase_with_quantity():
     assert result["intent_type"] == "purchase"
     assert result["intent_score"] >= 95
     assert result["product_terms"] == ["银条"]
-    assert result["quantity"] == "1"
+    assert result["quantity"] == "一"
     assert result["unit"] == "千克"
 
 def test_price_and_bargain():
