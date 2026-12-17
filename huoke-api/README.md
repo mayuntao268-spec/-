@@ -36,6 +36,12 @@ Content-Type: application/json
 
 写入后调用 `POST /api/leads/{id}/sync-zoho`。联系方式仅在客户明确同意提供/转交时写入。
 
+## 平台线索接口核实（2026-12-18）
+
+- **抖音来客线索**：官方文档确认应使用“生活服务商家应用”的“线索管理解决方案”，查询接口为 `GET https://open.douyin.com/goodlife/v1/open_api/crm/clue/query/`，权限点为 `life.crm.clue.query`。需先在抖音来客绑定服务应用、确保开发者与商家主体资质一致，并在应用中开通该解决方案；门店账号不能自行对接，需总部账户。手机号字段可能加密，必须按官方解密规范处理；部分线索即使解密仍会被掩码。官方说明：[线索管理解决方案](https://partner.open-douyin.com/docs/resource/zh-CN/local-life/solution/industry-solutions/clue-management-solution)。
+- **快手广告线索**：官方入口是[磁力引擎开放平台](https://developers.e.kuaishou.com/)，文档目录包含 MAPI 注册授权、scope 权限、Token 管理和“后链路线索管理”。当前代码中的 `/oauth/kuaishou/start` 是普通网站应用 OAuth，不等于磁力引擎 MAPI 广告账户授权，不能拿它冒充广告线索接入。必须按 MAPI 的授权方式、实际获批 scope 和线索管理接口重新接入。
+- **当前状态**：本分支已加入基础 API 回归测试和 GitHub Actions CI；抖音/快手真实线索拉取适配器仍未完成，未取得平台账号授权前也不能验证真实数据。
+
 ## 重要边界
 OAuth 成功只代表账号授权，不等于获得线索数据权限。抖音/快手具体线索读取接口需按应用类型、申请的 scope 和平台审核结果另行启用；本服务先提供安全 OAuth、统一线索接收与 Zoho 同步链路。不得抓取私信或未授权个人资料。
 
