@@ -2,7 +2,7 @@ import os, time, secrets, hashlib, json
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 import httpx
-from fastapi import FastAPI, HTTPException, Request, Header
+from fastapi import FastAPI, HTTPException, Request, Header, Query
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, Column, Integer, String, Text, DateTime, UniqueConstraint
@@ -135,7 +135,7 @@ async def oauth_start(platform:str):
     return RedirectResponse(url)
 
 @app.get("/oauth/{platform}/callback")
-async def oauth_callback(platform:str,code:str="",state:str="",error:str="",accounts_server:str="",location:str=""):
+async def oauth_callback(platform:str,code:str="",state:str="",error:str="",accounts_server:str=Query(default="",alias="accounts-server"),location:str=""):
     if error: raise HTTPException(400,"用户拒绝授权: "+error)
     verify_state(state,platform)
     if not code: raise HTTPException(400,"授权回调缺少 code")
