@@ -91,7 +91,7 @@ OAuth 成功只代表账号授权，不等于获得线索数据权限。抖音/�
 
 ### 快手直播评论 Webhook（新增）
 - 回调地址：`POST /webhooks/kuaishou/live-comments`。
-- 校验请求头 `kwaisign`：对原始 HTTP body 拼接配置的 `KUAISHOU_WEBHOOK_SECRET` 后计算 MD5，并做常量时间比较；可配置 `KUAISHOU_APP_ID` 做应用身份校验。
+- 校验请求头 `kwaisign`：对原始 HTTP body 拼接快手应用 `KUAISHOU_APP_SECRET` 后计算 MD5（旧变量 `KUAISHOU_WEBHOOK_SECRET` 仅作为同值兼容别名），并做常量时间比较；可配置 `KUAISHOU_APP_ID` 做应用身份校验。
 - 只保留明确购买或明确询价/议价的黄金白银评论，其他内容不入库。
 - 使用平台评论 ID（或消息 ID + 数组序号）去重；成功返回 `result=1`，避免平台重复重试。
 - 需要在快手应用后台配置 Webhook 回调并由平台开通 liveComment 事件及关键词；该官方能力针对直播互动，不是任意短视频全站评论接口。
