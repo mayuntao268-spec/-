@@ -683,11 +683,43 @@ async def search_douyin_keyword_comments(
 
     search_data = {"cursor": video_cursor, "has_more": has_more_videos}
 
+    # Persist every qualified buyer comment into the same lead table used by the UI.
+    # The unique (platform, platform_content_id) key makes repeated scans idempotent.
+    stored_leads = 0
+    db = Session()
+    try:
+        for item in results:
+            source_id = item["comment_id"] or f'{item["post_id"]}:{item["create_time"]}:{hashlib.sha256(item["content"].encode("utf-8")).hexdigest()[:16]}'
+            row = db.query(SocialLead).filter_by(
+                platform="douyin", platform_content_id=source_id
+            ).first()
+            if row is None:
+                row = SocialLead(platform="douyin", platform_content_id=source_id)
+                db.add(row)
+            row.content_type = "comment"
+            row.content_text = item["content"]
+            row.author_platform_id = item["comment_user_id"]
+            row.author_nickname = item["nickname"]
+            row.post_id = item["post_id"]
+            row.post_title = item["post_title"]
+            row.post_url = item["post_url"]
+            row.product_terms = _json.dumps(item["product_terms"], ensure_ascii=False)
+            row.quantity = item["quantity"]
+            row.unit = item["unit"]
+            row.price_mentioned = item["price_mentioned"]
+            row.intent_type = item["intent_type"]
+            row.intent_score = item["intent_score"]
+            row.intent_reason = "抖音关键词视频评论自动采集；" + item["intent_type"]
+            stored_leads += 1
+        db.commit()
+    finally:
+        db.close()
+
     results.sort(key=lambda x: x["create_time"], reverse=True)
     return {
         "ok": True, "platform": "douyin", "keyword": keyword,
         "within_seconds": within_seconds, "checked_videos": checked_videos,
-        "returned_comments": len(results), "videos_cursor": search_data.get("cursor", cursor),
+        "returned_comments": len(results), "stored_leads": stored_leads, "videos_cursor": search_data.get("cursor", cursor),
         "has_more_videos": bool(search_data.get("has_more", False)),
         "comments": results,
         "note": "仅搜索平台审核通过的关键词及近一天公开视频；评论昵称/作品链接以官方接口实际返回字段为准。",
