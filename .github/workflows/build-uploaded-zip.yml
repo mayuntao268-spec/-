@@ -1,0 +1,39 @@
+name: Build uploaded WenTian Android project
+on:
+  push:
+    paths:
+      - 'WenTianAndroid整合工程.zip'
+      - '.github/workflows/build-uploaded-zip.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract Android project
+        run: |
+          unzip -q 'WenTianAndroid整合工程.zip' -d /tmp/wentian-src
+          test -f /tmp/wentian-src/WenTianAndroid/settings.gradle
+          test -f /tmp/wentian-src/WenTianAndroid/app/src/main/AndroidManifest.xml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug APK
+        working-directory: /tmp/wentian-src/WenTianAndroid
+        run: gradle --no-daemon assembleDebug
+      - name: Verify APK
+        run: |
+          test -s /tmp/wentian-src/WenTianAndroid/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh /tmp/wentian-src/WenTianAndroid/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wentian-android-debug-apk
+          path: /tmp/wentian-src/WenTianAndroid/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
