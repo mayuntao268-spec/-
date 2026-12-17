@@ -40,11 +40,10 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val url = request?.url?.toString() ?: return false
-                    return !(url.startsWith("https://mayuntao268-spec.github.io/") ||
-                        url.startsWith("http://") || url.startsWith("https://"))
+                    return !url.startsWith("https://mayuntao268-spec.github.io/")
                 }
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    if (request?.isForMainFrame == true) showOfflineMessage()
+                    if (request?.isForMainFrame == true) loadLocalFallback()
                 }
             }
         }
@@ -58,6 +57,10 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    private fun loadLocalFallback() {
+        webView.loadUrl("file:///android_asset/index.html")
+    }
+
     private fun showOfflineMessage() {
         val html = """
             <html><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -65,12 +68,12 @@ class MainActivity : ComponentActivity() {
             <div><h2>问天暂时无法连接</h2><p>请检查网络后重试，内容更新无需重新安装应用。</p>
             <button onclick="location.reload()" style="padding:14px 28px;border:1px solid #c8a66a;border-radius:8px;background:#342719;color:#f2dfb8">重新连接</button></div></body></html>
         """.trimIndent()
-        webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        webView.loadDataWithBaseURL(onlineUrl, html, "text/html", "UTF-8", null)
     }
 
     override fun onResume() {
         super.onResume()
-        if (::webView.isInitialized && webView.url?.startsWith("data:") == true) webView.postDelayed({ webView.loadUrl(onlineUrl) }, 500)
+        if (::webView.isInitialized && (webView.url?.startsWith("data:") == true || webView.url?.startsWith("file:") == true)) webView.postDelayed({ webView.loadUrl("$onlineUrl?refresh=${System.currentTimeMillis()}") }, 500)
     }
 
     override fun onDestroy() {
