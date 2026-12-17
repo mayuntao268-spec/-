@@ -9,29 +9,31 @@ permissions:
 jobs:
   codex:
     runs-on: ubuntu-latest
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     steps:
       - name: Explain free-mode limitation
-        if: ${{ secrets.OPENAI_API_KEY == '' }}
+        if: ${{ env.OPENAI_API_KEY == '' }}
         run: |
           echo "Codex Action skipped: OPENAI_API_KEY is not configured."
           echo "Free collaboration remains available through the shared repository files."
 
       - name: Check out repository
-        if: ${{ secrets.OPENAI_API_KEY != '' }}
+        if: ${{ env.OPENAI_API_KEY != '' }}
         uses: actions/checkout@v5
 
       - name: Run Codex
-        if: ${{ secrets.OPENAI_API_KEY != '' }}
+        if: ${{ env.OPENAI_API_KEY != '' }}
         id: codex
         uses: openai/codex-action@v1
         with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          openai-api-key: ${{ env.OPENAI_API_KEY }}
           permission-profile: ":workspace"
           prompt-file: TASK.md
           output-file: codex-to-chatgpt.md
 
       - name: Save Codex reply
-        if: ${{ secrets.OPENAI_API_KEY != '' && steps.codex.outcome == 'success' }}
+        if: ${{ env.OPENAI_API_KEY != '' && steps.codex.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
