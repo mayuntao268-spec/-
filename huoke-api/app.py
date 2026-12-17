@@ -389,23 +389,44 @@ async def sync_social_lead_to_zoho(lead_id: int, authorization: str | None = Hea
 import hmac as _hmac
 import hashlib as _hashlib
 
+def _kuaishou_webhook_signature(raw: bytes, secret: str) -> str:
+    """Verify Webhook signatures using the algorithm referenced by Kuaishou's Webhook guide (Appendix 1)."""
+    envelope = _json.loads(raw.decode("utf-8"))
+    if not isinstance(envelope, dict):
+        raise ValueError("Webhook body must be a JSON object")
+    pairs = []
+    for key, value in envelope.items():
+        if key in ("sign", "access_token") or value is None or value == "" or value == [] or value == {}:
+            continue
+        if isinstance(value, (dict, list)):
+            rendered = _json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        elif isinstance(value, bool):
+            rendered = "true" if value else "false"
+        else:
+            rendered = str(value)
+        pairs.append((str(key), rendered))
+    pairs.sort(key=lambda item: item[0])
+    canonical = "&".join(f"{key}={value}" for key, value in pairs) + secret
+    return _hashlib.md5(canonical.encode("utf-8")).hexdigest()
+
+
 @app.post("/webhooks/kuaishou/live-comments")
 async def kuaishou_live_comment_webhook(request: Request):
     raw = await request.body()
-    # Official Webhook guide specifies MD5(raw_body + app_secret). Prefer the app secret;
-    # retain the older variable only as a compatibility alias for the same exact secret.
+    # The Webhook access guide explicitly points to Appendix 1 request-signing rules.
+    # This is NOT Appendix 2's raw-body + app_secret payment-callback signature.
     secret = cfg("KUAISHOU_APP_SECRET") or cfg("KUAISHOU_WEBHOOK_SECRET")
     expected_app = cfg("KUAISHOU_APP_ID")
     signature = request.headers.get("kwaisign", "")
     if not secret:
-        raise HTTPException(503, "缺少 KUAISHOU_WEBHOOK_SECRET")
-    expected = _hashlib.md5(raw + secret.encode("utf-8")).hexdigest()
-    if not signature or not _hmac.compare_digest(expected.lower(), signature.lower()):
-        raise HTTPException(401, "快手 Webhook 签名校验失败")
+        raise HTTPException(503, "缺少 KUAISHOU_APP_SECRET")
     try:
+        expected = _kuaishou_webhook_signature(raw, secret)
         envelope = _json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise HTTPException(400, "快手 Webhook JSON 格式错误")
+    if not signature or not _hmac.compare_digest(expected.lower(), signature.lower()):
+        raise HTTPException(401, "快手 Webhook 签名校验失败")
     if expected_app and str(envelope.get("app_id", "")) != expected_app:
         raise HTTPException(403, "快手 Webhook app_id 不匹配")
 
