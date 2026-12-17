@@ -21,26 +21,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Check signing secrets
-        env:
-          KEYSTORE: ${{ secrets.WENTIAN_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.WENTIAN_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.WENTIAN_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.WENTIAN_KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Missing stable signing secrets. Add WENTIAN_KEYSTORE_BASE64, WENTIAN_STORE_PASSWORD, WENTIAN_KEY_ALIAS and WENTIAN_KEY_PASSWORD in GitHub repository Actions secrets."
-            exit 1
-          fi
-          echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/wentian-release.jks"
-          echo "WENTIAN_KEYSTORE_FILE=$RUNNER_TEMP/wentian-release.jks" >> "$GITHUB_ENV"
-          echo "WENTIAN_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "WENTIAN_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "WENTIAN_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-      - name: Build signed release APK
-        run: gradle --no-daemon assembleRelease
+      - name: Build installable debug APK
+        run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: wentian-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: wentian-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
