@@ -26,3 +26,14 @@ def test_low_intent_is_not_promoted():
 
 def test_empty_comment():
     assert intent.classify_comment("")["intent_score"] == 0
+
+
+def test_market_mentions_without_a_buyer_question_are_excluded():
+    assert intent.classify_comment("黄金价格走势怎么样")["intent_type"] == "irrelevant"
+    assert intent.classify_comment("白银行情和投资价值")["intent_type"] == "irrelevant"
+    assert intent.classify_comment("黄金价格")["intent_type"] == "irrelevant"
+
+
+def test_explicit_gold_price_question_is_kept():
+    result = intent.classify_comment("金条多少钱一克？")
+    assert result["intent_type"] == "medium_intent"
