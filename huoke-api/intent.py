@@ -15,7 +15,7 @@ BUY = (
     "批量买", "大量采购", "拿货", "订一批",
 )
 PRICE = (
-    "多少钱", "什么价", "报价", "报个价", "价格", "几钱",
+    "多少钱", "什么价", "报价", "报个价", "几钱",
     "多少钱一克", "一克多少", "批发价", "拿货价", "怎么卖",
 )
 BARGAIN = ("便宜点", "能便宜", "优惠", "最低价", "打折", "少点", "降价", "批量优惠")
@@ -47,8 +47,17 @@ def classify_comment(text: str) -> dict:
     has_buy = any(word in raw for word in BUY)
     has_price = any(word in raw for word in PRICE)
     has_bargain = any(word in raw for word in BARGAIN)
+    explicit_price_question = any(word in raw for word in (
+        "多少钱", "什么价", "报价", "报个价", "几钱", "一克多少",
+        "批发价", "拿货价", "怎么卖",
+    ))
+    # Generic mentions such as "黄金价格走势/黄金行情" are market discussion,
+    # not a buyer inquiry. Require an actual purchase, explicit price question,
+    # or bargaining signal before retaining the comment.
     if not terms:
         kind, score, reason = "irrelevant", 0, "未涉及黄金/白银目标商品"
+    elif any(word in raw for word in LOW) and not has_buy and not explicit_price_question and not has_bargain:
+        kind, score, reason = "irrelevant", 0, "行情/科普/走势讨论，不属于明确购买询价"
     elif has_buy:
         kind, score, reason = "high_intent", 95, "明确表达购买/采购意向"
     elif has_price and has_bargain:
