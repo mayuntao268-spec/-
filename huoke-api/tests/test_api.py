@@ -143,3 +143,67 @@ def test_douyin_my_video_comments_are_normalized(monkeypatch):
     assert body["cursor"] == 20
     assert body["comments"][0]["content"] == "请问怎么购买？"
     assert body["comments"][0]["nickname"] == "买家甲"
+
+
+def test_douyin_keyword_search_filters_gold_silver_recent_comments(monkeypatch):
+    import time
+    import app as app_module
+
+    app_module.save_token(
+        "douyin",
+        {"access_token":"user-token","expires_in":3600,"scope":["video.search"],"open_id":"open-1"},
+    )
+    monkeypatch.setattr(app_module, "_douyin_app_token", lambda: _async_value("app-token"))
+    now = int(time.time())
+
+    class FakeResponse:
+        status_code = 200
+        def __init__(self, payload):
+            self.payload = payload
+        def json(self):
+            return self.payload
+
+    class FakeAsyncClient:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def get(self, url, params=None, headers=None):
+            if url.endswith("/video/search/"):
+                assert params["keyword"] == "金条"
+                assert params["open_id"] == "open-1"
+                assert headers["access-token"] == "user-token"
+                return FakeResponse({"data":{"error_code":0,"cursor":10,"has_more":False,"list":[
+                    {"sec_item_id":"sec-1","title":"金条报价","share_url":"https://v.example/1"}
+                ]}})
+            assert url.endswith("/video/search/comment/list/")
+            assert params["sec_item_id"] == "sec-1"
+            assert headers["access-token"] == "app-token"
+            return FakeResponse({"data":{"error_code":0,"list":[
+                {"comment_id":"c1","content":"金条多少钱一克？我要买","create_time":now-120,"comment_user_id":"u1"},
+                {"comment_id":"c2","content":"木头多少钱？我要买","create_time":now-60,"comment_user_id":"u2"},
+                {"comment_id":"c3","content":"银条报价，想买一公斤","create_time":now-7200,"comment_user_id":"u3"},
+            ]}})
+
+    async def _async_value(value):
+        return value
+
+    monkeypatch.setattr(app_module.httpx, "AsyncClient", lambda **kwargs: FakeAsyncClient())
+    response = client.get("/api/douyin/keyword-comments?keyword=金条", headers=AUTH)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["checked_videos"] == 1
+    assert body["returned_comments"] == 1
+    assert body["comments"][0]["comment_id"] == "c1"
+    assert body["comments"][0]["product_terms"] == ["金条"]
+    assert body["comments"][0]["post_url"] == "https://v.example/1"
+
+
+def test_douyin_keyword_search_requires_approved_scope():
+    import app as app_module
+    app_module.save_token(
+        "douyin",
+        {"access_token":"user-token","expires_in":3600,"scope":["item.comment"],"open_id":"open-1"},
+    )
+    response = client.get("/api/douyin/keyword-comments?keyword=银条", headers=AUTH)
+    assert response.status_code == 403
