@@ -1,9 +1,6 @@
 name: Build uploaded WenTian Android project
 on:
   push:
-    paths:
-      - 'WenTianAndroid整合工程.zip'
-      - '.github/workflows/build-uploaded-zip.yml'
   workflow_dispatch:
 permissions:
   contents: read
