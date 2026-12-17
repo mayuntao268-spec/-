@@ -355,3 +355,84 @@ async def sync_social_lead_to_zoho(lead_id: int, authorization: str | None = Hea
         return {"ok": True, "social_lead_id": lead.id, "zoho_id": lead.zoho_id, "status": "synced"}
     finally:
         db.close()
+
+
+# --- Official Douyin comment-read adapters ---
+from urllib.parse import quote as _quote
+
+_douyin_client_token = {"value": "", "expires_at": 0}
+
+def _require_scope(token_row, required):
+    granted = {x.strip() for x in (token_row.scopes or "").replace(" ", "").split(",") if x.strip()}
+    if required not in granted:
+        raise HTTPException(403, f"抖音应用未获批 {required} 权限；请先在开放平台申请并让账号重新授权")
+
+async def _douyin_app_token():
+    now = int(time.time())
+    if _douyin_client_token["value"] and _douyin_client_token["expires_at"] > now + 60:
+        return _douyin_client_token["value"]
+    client_key, client_secret = cfg("DOUYIN_CLIENT_KEY"), cfg("DOUYIN_CLIENT_SECRET")
+    if not client_key or not client_secret:
+        raise HTTPException(503, "缺少 DOUYIN_CLIENT_KEY / DOUYIN_CLIENT_SECRET")
+    async with httpx.AsyncClient(timeout=25) as client:
+        resp = await client.post("https://open.douyin.com/oauth/client_token/",
+            data={"client_key":client_key,"client_secret":client_secret,"grant_type":"client_credential"})
+    payload = resp.json()
+    data = payload.get("data", payload)
+    if resp.status_code >= 400 or data.get("error_code", 0) not in (0, "0", None) or not data.get("access_token"):
+        raise HTTPException(502, "抖音 client_token 获取失败: " + json.dumps(payload, ensure_ascii=False))
+    _douyin_client_token["value"] = data["access_token"]
+    _douyin_client_token["expires_at"] = now + int(data.get("expires_in", 7200))
+    return _douyin_client_token["value"]
+
+@app.get("/api/douyin/comments")
+async def read_douyin_comments(
+    video_id: str = Query(min_length=1, max_length=2048),
+    source: str = Query(default="my_video", pattern="^(my_video|keyword_video)$"),
+    cursor: int = Query(default=0, ge=0),
+    count: int = Query(default=20, ge=1, le=50),
+    authorization: str | None = Header(default=None)
+):
+    """Read one page of comments for an authorized user's video or an approved keyword-search video."""
+    secret_ready()
+    if authorization != f"Bearer {INBOUND}":
+        raise HTTPException(401, "Unauthorized")
+    params = {"cursor": cursor, "count": min(count, 20 if source == "my_video" else 50)}
+    if source == "my_video":
+        token = get_token("douyin")
+        _require_scope(token, "item.comment")
+        if not token.open_id:
+            raise HTTPException(409, "抖音授权未返回 open_id，请重新完成账号授权")
+        params.update({"open_id": token.open_id, "item_id": video_id, "sort_type": "time"})
+        access = unseal(token.access)
+        endpoint = "https://open.douyin.com/item/comment/list/"
+    else:
+        # sec_item_id must be the encrypted ID returned by /video/search/.
+        access = await _douyin_app_token()
+        params["sec_item_id"] = video_id
+        endpoint = "https://open.douyin.com/video/search/comment/list/"
+    async with httpx.AsyncClient(timeout=25) as client:
+        resp = await client.get(endpoint, params=params, headers={"access-token": access, "Content-Type":"application/json"})
+    try:
+        payload = resp.json()
+    except ValueError:
+        raise HTTPException(502, "抖音评论接口返回非 JSON 响应")
+    data = payload.get("data", {})
+    code = data.get("error_code", payload.get("error_code", 0))
+    if resp.status_code >= 400 or code not in (0, "0", None):
+        raise HTTPException(502, "抖音评论读取失败: " + json.dumps(payload, ensure_ascii=False))
+    comments = data.get("list", [])
+    return {
+        "ok": True, "platform": "douyin", "source": source,
+        "video_id": video_id, "cursor": data.get("cursor", cursor),
+        "has_more": bool(data.get("has_more", False)),
+        "comments": [{
+            "comment_id": str(x.get("comment_id", "")),
+            "content": x.get("content", ""),
+            "create_time": x.get("create_time"),
+            "comment_user_id": str(x.get("comment_user_id", x.get("user_id", ""))),
+            "nickname": x.get("nickname", x.get("user_nickname", "")),
+            "digg_count": x.get("digg_count", 0),
+            "reply_comment_total": x.get("reply_comment_total", 0)
+        } for x in comments]
+    }
