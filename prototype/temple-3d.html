@@ -22,8 +22,11 @@ button{border:1px solid #d3a45e;background:linear-gradient(180deg,#6e3c1d,#32180
   <div class="note" id="note">3D 主殿结构原型 · 拖动可环视，滚动可缩放</div>
   <div class="actions"><button id="light">点燃三炷香</button><button id="reset">回到正殿</button></div>
 </div>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js"}}
+</script>
 <script type="module">
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js';
+import * as THREE from 'three';
 import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/controls/OrbitControls.js';
 const root=document.querySelector('#scene');
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});
@@ -57,7 +60,7 @@ cyl(.34,.42,6.4,red,x,3.35,z,24);cyl(.53,.48,.28,gold,x,.28,z);cyl(.56,.4,.25,go
 box(1.2,.2,.85,wood,x,6.83,z);
 }
 // ornamental niche frame
-const arch=sphere(2.35,gold,-0,4.25,-4.45,1.05,1.2,.12);arch.material=gold;arch.castShadow=false;
+const arch=new THREE.Mesh(new THREE.TorusGeometry(2.05,.12,16,96),goldBright);arch.position.set(0,4.95,-4.2);arch.scale.set(1,1.16,1);scene.add(arch);
 const niche=box(4.9,4.7,.16,woodDark,0,3.9,-4.45);niche.position.z=-4.45;
 box(4.35,4.15,.12,red,0,3.95,-4.34);
 box(3.9,3.7,.1,woodDark,0,3.95,-4.24);
@@ -71,7 +74,7 @@ sphere(.7,bronze,0,3.75,-3.88,1.55,.35,.8);
 for(const x of [-.9,.9]){const arm=sphere(.22,bronze,x,4.4,-3.9,.85,1.7,.8);arm.rotation.z=x<0?-.35:.35;sphere(.22,bronzeLight,x*1.15,3.95,-3.8,1.2,.65,.7)}
 cyl(1.35,1.5,.45,gold,0,3.3,-3.9,48);cyl(1.55,1.55,.18,goldBright,0,3.55,-3.9,48);
 // halo rings
-for(let i=0;i<3;i++){const ring=new THREE.Mesh(new THREE.TorusGeometry(1.05+i*.23,.035,gold,96),goldBright);ring.position.set(0,5.5,-4.15);scene.add(ring)}
+for(let i=0;i<3;i++){const ring=new THREE.Mesh(new THREE.TorusGeometry(1.05+i*.23,.035,16,96),goldBright);ring.position.set(0,5.5,-4.15);scene.add(ring)}
 // altar table
 box(7,.38,1.35,wood,0,1.05,1.1);box(7.2,.12,1.5,gold,0,1.29,1.1);
 for(const x of [-2.8,2.8])for(const z of [.65,1.55])box(.28,1.1,.28,wood,x,.48,z);
