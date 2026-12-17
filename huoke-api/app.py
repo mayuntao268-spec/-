@@ -253,3 +253,105 @@ def status(authorization:str|None=Header(default=None)):
             out[p]={"authorized":bool(t),"expires_at":t.expires_at if t else None,"scopes":t.scopes if t else ""}
         return out
     finally: db.close()
+
+
+# --- Social comment intent pipeline (separate from legacy form-lead API) ---
+import json as _json
+from intent import classify_comment
+from social_models import SocialLead
+SocialLead.__table__.create(bind=engine, checkfirst=True)
+
+class SocialCommentIn(BaseModel):
+    platform: str = Field(pattern="^(douyin|kuaishou)$")
+    content_type: str = Field(default="comment", pattern="^(comment|dm)$")
+    platform_content_id: str = Field(min_length=1, max_length=200)
+    content_text: str = Field(min_length=1, max_length=10000)
+    author_platform_id: str = ""
+    author_nickname: str = ""
+    author_profile_url: str = ""
+    post_id: str = ""
+    post_title: str = ""
+    post_url: str = ""
+
+@app.post("/api/social-comments")
+async def receive_social_comment(item: SocialCommentIn, authorization: str | None = Header(default=None)):
+    secret_ready()
+    if authorization != f"Bearer {INBOUND}":
+        raise HTTPException(401, "Unauthorized")
+    parsed = classify_comment(item.content_text)
+    db = Session()
+    try:
+        row = db.query(SocialLead).filter_by(platform=item.platform, platform_content_id=item.platform_content_id).first()
+        if row is None:
+            row = SocialLead(platform=item.platform, platform_content_id=item.platform_content_id)
+            db.add(row)
+        for key, value in item.model_dump().items():
+            setattr(row, key, value)
+        row.product_terms = _json.dumps(parsed["product_terms"], ensure_ascii=False)
+        row.quantity = parsed["quantity"] or ""
+        row.unit = parsed["unit"] or ""
+        row.price_mentioned = parsed["price_mentioned"] or ""
+        row.intent_type = parsed["intent_type"]
+        row.intent_score = parsed["intent_score"]
+        row.intent_reason = parsed["intent_reason"]
+        db.commit()
+        db.refresh(row)
+        return {"ok": True, "social_lead_id": row.id, "intent": parsed, "status": row.status}
+    finally:
+        db.close()
+
+@app.get("/api/social-leads")
+def list_social_leads(min_score: int = 0, platform: str = "", authorization: str | None = Header(default=None)):
+    secret_ready()
+    if authorization != f"Bearer {INBOUND}":
+        raise HTTPException(401, "Unauthorized")
+    db = Session()
+    try:
+        q = db.query(SocialLead).filter(SocialLead.intent_score >= min_score)
+        if platform:
+            if platform not in ("douyin", "kuaishou"):
+                raise HTTPException(400, "platform 仅支持 douyin/kuaishou")
+            q = q.filter_by(platform=platform)
+        rows = q.order_by(SocialLead.intent_score.desc(), SocialLead.captured_at.desc()).limit(200).all()
+        return [{"id":r.id,"platform":r.platform,"content_type":r.content_type,"content_text":r.content_text,
+                 "author_nickname":r.author_nickname,"post_url":r.post_url,"product_terms":_json.loads(r.product_terms or "[]"),
+                 "quantity":r.quantity,"unit":r.unit,"price_mentioned":r.price_mentioned,"intent_type":r.intent_type,
+                 "intent_score":r.intent_score,"intent_reason":r.intent_reason,"status":r.status,"zoho_synced":bool(r.zoho_id)} for r in rows]
+    finally:
+        db.close()
+
+@app.post("/api/social-leads/{lead_id}/sync-zoho")
+async def sync_social_lead_to_zoho(lead_id: int, authorization: str | None = Header(default=None)):
+    secret_ready()
+    if authorization != f"Bearer {INBOUND}":
+        raise HTTPException(401, "Unauthorized")
+    token = get_token("zoho")
+    if token.expires_at < int(time.time()) + 90:
+        await oauth_refresh("zoho")
+        token = get_token("zoho")
+    db = Session()
+    try:
+        lead = db.query(SocialLead).filter_by(id=lead_id).first()
+        if not lead:
+            raise HTTPException(404, "社交线索不存在")
+        if lead.zoho_id:
+            return {"ok": True, "social_lead_id": lead.id, "zoho_id": lead.zoho_id, "status": "already_synced"}
+        description = (
+            f"平台：{lead.platform}\\n内容类型：{lead.content_type}\\n评论原文：{lead.content_text}\\n"
+            f"商品：{lead.product_terms}\\n数量：{lead.quantity}{lead.unit}\\n提及价格：{lead.price_mentioned}\\n"
+            f"意向类型：{lead.intent_type}\\n意向分：{lead.intent_score}\\n判断依据：{lead.intent_reason}\\n"
+            f"作品链接：{lead.post_url}\\n评论用户公开昵称：{lead.author_nickname}"
+        )
+        record = {"Last_Name": lead.author_nickname.strip() or "平台用户",
+                  "Company": "社交平台客户", "Lead_Source": "Other", "Description": description}
+        domain = (token.api_domain or cfg("ZOHO_API_DOMAIN", "https://www.zohoapis.com")).rstrip("/")
+        async with httpx.AsyncClient(timeout=25) as c:
+            resp = await c.post(domain + "/crm/v8/Leads", headers={"Authorization":"Zoho-oauthtoken " + unseal(token.access)}, json={"data":[record]})
+        result = resp.json()
+        if resp.status_code >= 400 or not result.get("data") or result["data"][0].get("status") != "success":
+            raise HTTPException(502, "Zoho 同步失败: " + _json.dumps(result, ensure_ascii=False))
+        lead.zoho_id = str(result["data"][0].get("details", {}).get("id", ""))
+        db.commit()
+        return {"ok": True, "social_lead_id": lead.id, "zoho_id": lead.zoho_id, "status": "synced"}
+    finally:
+        db.close()
