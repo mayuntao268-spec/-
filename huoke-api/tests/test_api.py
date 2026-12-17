@@ -249,3 +249,50 @@ def test_social_comment_intake_discards_non_buyer_comments():
     )
     assert response.status_code == 200
     assert response.json()["accepted"] is False
+
+
+def test_douyin_keyword_search_reads_multiple_comment_pages(monkeypatch):
+    import time
+    import app as app_module
+
+    app_module.save_token(
+        "douyin",
+        {"access_token":"user-token","expires_in":3600,
+         "scope":["video.search","video.search.comment"],"open_id":"open-pages"},
+    )
+    async def fake_app_token():
+        return "app-token"
+    monkeypatch.setattr(app_module, "_douyin_app_token", fake_app_token)
+    now = int(time.time())
+
+    class FakeResponse:
+        status_code = 200
+        def __init__(self, payload):
+            self.payload = payload
+        def json(self):
+            return self.payload
+
+    class FakeAsyncClient:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def get(self, url, params=None, headers=None):
+            if url.endswith("/video/search/"):
+                return FakeResponse({"data":{"error_code":0,"cursor":10,"has_more":False,
+                    "list":[{"sec_item_id":"sec-pages","title":"金条报价","share_url":"https://v.example/pages"}]}})
+            if params["cursor"] == 0:
+                return FakeResponse({"data":{"error_code":0,"cursor":50,"has_more":True,
+                    "list":[{"comment_id":"page-1","content":"我要买金条","create_time":now-60}]}})
+            return FakeResponse({"data":{"error_code":0,"cursor":100,"has_more":False,
+                "list":[{"comment_id":"page-2","content":"银条多少钱一公斤？","create_time":now-30}]}})
+
+    monkeypatch.setattr(app_module.httpx, "AsyncClient", lambda **kwargs: FakeAsyncClient())
+    response = client.get(
+        "/api/douyin/keyword-comments?keyword=金条&video_pages=1&comment_pages=2",
+        headers=AUTH,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["returned_comments"] == 2
+    assert {x["comment_id"] for x in body["comments"]} == {"page-1", "page-2"}
