@@ -151,7 +151,7 @@ def test_douyin_keyword_search_filters_gold_silver_recent_comments(monkeypatch):
 
     app_module.save_token(
         "douyin",
-        {"access_token":"user-token","expires_in":3600,"scope":["video.search"],"open_id":"open-1"},
+        {"access_token":"user-token","expires_in":3600,"scope":["video.search","video.search.comment"],"open_id":"open-1"},
     )
     monkeypatch.setattr(app_module, "_douyin_app_token", lambda: _async_value("app-token"))
     now = int(time.time())
@@ -207,3 +207,31 @@ def test_douyin_keyword_search_requires_approved_scope():
     )
     response = client.get("/api/douyin/keyword-comments?keyword=银条", headers=AUTH)
     assert response.status_code == 403
+
+
+def test_intent_classifier_keeps_only_gold_silver_buyers():
+    from intent import classify_comment
+
+    assert classify_comment("我要买100克金条")["intent_type"] == "high_intent"
+    assert classify_comment("银条多少钱一公斤？")["intent_type"] == "medium_intent"
+    assert classify_comment("金条报价，批量买有优惠吗")["intent_type"] == "medium_intent"
+
+
+def test_intent_classifier_excludes_sell_market_and_unrelated_comments():
+    from intent import classify_comment
+
+    assert classify_comment("黄金回收多少钱一克？")["intent_type"] == "sell_or_recycle"
+    assert classify_comment("白银最近行情怎么样？")["intent_type"] == "irrelevant"
+    assert classify_comment("木材多少钱？我要买")["intent_type"] == "irrelevant"
+    assert classify_comment("黄金是什么？科普一下")["intent_type"] == "irrelevant"
+
+
+def test_keyword_search_requires_comment_scope():
+    import app as app_module
+    app_module.save_token(
+        "douyin",
+        {"access_token":"user-token","expires_in":3600,"scope":["video.search"],"open_id":"open-1"},
+    )
+    response = client.get("/api/douyin/keyword-comments?keyword=金条", headers=AUTH)
+    assert response.status_code == 403
+    assert "video.search.comment" in response.text
