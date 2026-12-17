@@ -279,6 +279,8 @@ async def receive_social_comment(item: SocialCommentIn, authorization: str | Non
     if authorization != f"Bearer {INBOUND}":
         raise HTTPException(401, "Unauthorized")
     parsed = classify_comment(item.content_text)
+    if parsed.get("intent_type") not in ("high_intent", "medium_intent") or parsed.get("intent_score", 0) < 70:
+        return {"ok": True, "accepted": False, "reason": parsed.get("intent_reason", "非目标客户"), "intent": parsed}
     db = Session()
     try:
         row = db.query(SocialLead).filter_by(platform=item.platform, platform_content_id=item.platform_content_id).first()
@@ -301,13 +303,13 @@ async def receive_social_comment(item: SocialCommentIn, authorization: str | Non
         db.close()
 
 @app.get("/api/social-leads")
-def list_social_leads(min_score: int = 0, platform: str = "", authorization: str | None = Header(default=None)):
+def list_social_leads(min_score: int = 70, platform: str = "", authorization: str | None = Header(default=None)):
     secret_ready()
     if authorization != f"Bearer {INBOUND}":
         raise HTTPException(401, "Unauthorized")
     db = Session()
     try:
-        q = db.query(SocialLead).filter(SocialLead.intent_score >= min_score)
+        q = db.query(SocialLead).filter(SocialLead.intent_score >= max(70, min_score), SocialLead.intent_type.in_(["high_intent", "medium_intent"]))
         if platform:
             if platform not in ("douyin", "kuaishou"):
                 raise HTTPException(400, "platform 仅支持 douyin/kuaishou")
@@ -334,6 +336,8 @@ async def sync_social_lead_to_zoho(lead_id: int, authorization: str | None = Hea
         lead = db.query(SocialLead).filter_by(id=lead_id).first()
         if not lead:
             raise HTTPException(404, "社交线索不存在")
+        if lead.intent_type not in ("high_intent", "medium_intent") or lead.intent_score < 70:
+            raise HTTPException(422, "仅允许同步高意向/中意向黄金白银客户")
         if lead.zoho_id:
             return {"ok": True, "social_lead_id": lead.id, "zoho_id": lead.zoho_id, "status": "already_synced"}
         description = (
