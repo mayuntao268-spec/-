@@ -296,3 +296,54 @@ def test_douyin_keyword_search_reads_multiple_comment_pages(monkeypatch):
     body = response.json()
     assert body["returned_comments"] == 2
     assert {x["comment_id"] for x in body["comments"]} == {"page-1", "page-2"}
+
+
+def test_kuaishou_live_comment_webhook_accepts_signed_qualified_leads(monkeypatch):
+    import hashlib
+    import json
+    import app as app_module
+    from social_models import SocialLead
+
+    secret = "kuaishou-webhook-test-secret"
+    monkeypatch.setenv("KUAISHOU_WEBHOOK_SECRET", secret)
+    monkeypatch.setenv("KUAISHOU_APP_ID", "ks-test-app")
+    payload = {
+        "app_id": "ks-test-app",
+        "event": "liveComment",
+        "message_id": "msg-100",
+        "timestamp": 1760000000000,
+        "data": [
+            {"comment_id":"ks-comment-1","content":"我要买100克金条",
+             "userInfo":{"userId":"ks-user-1","userName":"买家"}},
+            {"comment_id":"ks-comment-2","content":"白银最近行情怎么样？",
+             "userInfo":{"userId":"ks-user-2","userName":"路人"}},
+        ],
+    }
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    signature = hashlib.md5(raw + secret.encode("utf-8")).hexdigest()
+    response = client.post(
+        "/webhooks/kuaishou/live-comments",
+        content=raw,
+        headers={"Content-Type":"application/json","kwaisign":signature},
+    )
+    assert response.status_code == 200
+    assert response.json()["accepted"] == 1
+    assert response.json()["discarded"] == 1
+    db = Session()
+    try:
+        row = db.query(SocialLead).filter_by(platform="kuaishou", platform_content_id="ks-comment-1").one()
+        assert row.intent_type == "high_intent"
+        assert row.author_nickname == "买家"
+        assert db.query(SocialLead).filter_by(platform_content_id="ks-comment-2").count() == 0
+    finally:
+        db.close()
+
+
+def test_kuaishou_live_comment_webhook_rejects_bad_signature(monkeypatch):
+    monkeypatch.setenv("KUAISHOU_WEBHOOK_SECRET", "test-secret")
+    response = client.post(
+        "/webhooks/kuaishou/live-comments",
+        content=b'{"app_id":"ks-test","data":[]}',
+        headers={"kwaisign":"invalid"},
+    )
+    assert response.status_code == 401
