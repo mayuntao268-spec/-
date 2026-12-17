@@ -50,3 +50,24 @@ OAuth 成功只代表账号授权，不等于获得线索数据权限。抖音/�
 - 三个平台创建应用并登记上面的精确回调 URL。
 - 申请并审核通过所需的线索/营销接口权限。
 - 通过平台实际授权后，验证 scope 和真实线索 API。当前没有平台 App ID/Secret，也没有可供验证的实际账号授权，因此不能宣称已连通生产账号。
+
+
+## 官方评论读取接口（本次开发）
+
+### 抖音：读取已授权账号自己作品的评论
+- 接口：`GET /api/douyin/comments?source=my_video&video_id=作品ID&cursor=0&count=20`
+- 货客服务使用抖音 OAuth 用户 token 调用官方 `GET https://open.douyin.com/item/comment/list/`。
+- 必须申请并获批 `item.comment`，且账号完成授权；每页最多 20 条。
+- 返回评论 ID、原文、时间、评论用户平台 ID、昵称、点赞数和回复数。
+
+### 抖音：读取关键词搜索视频的评论
+- 接口：`GET /api/douyin/comments?source=keyword_video&video_id=sec_item_id&cursor=0&count=20`
+- 调用官方 `GET https://open.douyin.com/video/search/comment/list/`，使用应用 client_token。
+- 关键词视频需先在抖音开放平台创建并审核通过；关键词视频搜索能力需申请 `video.search`，评论读取需申请 `video.search.comment`。
+- 官方搜索范围限制为最近 1 天发布的公开视频；申请关键词必须与自身业务相关，不能用通用品类词或竞品品牌词。
+- `video_id` 必须传关键词视频搜索接口返回的加密 `sec_item_id`，不是普通分享链接或任意作品 ID。
+
+所有请求需带：`Authorization: Bearer <INBOUND_API_KEY>`。接口只读取当前账号/应用权限允许的评论，不绕过平台授权。
+
+### 快手
+目前核实到的快手官方开放文档可查询授权用户作品列表及评论数，但没有核实到可供该网站应用读取评论正文的官方评论列表 API。因此没有伪造评论读取 URL；快手评论读取暂不标记为已实现，待官方开放对应权限/API 后再接入。
