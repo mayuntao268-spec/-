@@ -448,9 +448,11 @@ async def search_douyin_keyword_comments(
     cursor: int = Query(default=0, ge=0),
     count: int = Query(default=10, ge=1, le=20),
     within_seconds: int = Query(default=3600, ge=60, le=86400),
+    video_pages: int = Query(default=3, ge=1, le=5),
+    comment_pages: int = Query(default=3, ge=1, le=5),
     authorization: str | None = Header(default=None),
 ):
-    """Search approved business keywords, then return recent gold/silver buying comments."""
+    """Search approved business keywords and scan bounded pages for recent buyer comments."""
     secret_ready()
     if authorization != f"Bearer {INBOUND}":
         raise HTTPException(401, "Unauthorized")
@@ -459,79 +461,102 @@ async def search_douyin_keyword_comments(
     _require_scope(token, "video.search.comment")
     if not token.open_id:
         raise HTTPException(409, "抖音授权未返回 open_id，请重新完成账号授权")
+
     access = unseal(token.access)
-    headers = {"access-token": access, "Content-Type": "application/json"}
-    search_params = {"open_id": token.open_id, "cursor": cursor, "count": count, "keyword": keyword}
+    user_headers = {"access-token": access, "Content-Type": "application/json"}
+    app_access = await _douyin_app_token()
+    app_headers = {"access-token": app_access, "Content-Type": "application/json"}
+    now = int(time.time())
+    results, seen_comments, seen_videos = [], set(), set()
+    checked_videos = 0
+    video_cursor = cursor
+    has_more_videos = False
+
     async with httpx.AsyncClient(timeout=30) as client:
-        search_resp = await client.get("https://open.douyin.com/video/search/", params=search_params, headers=headers)
-        try:
-            search_payload = search_resp.json()
-        except ValueError:
-            raise HTTPException(502, "抖音关键词视频搜索返回非 JSON")
-        search_data = search_payload.get("data", {})
-        search_code = search_data.get("error_code", search_payload.get("error_code", 0))
-        if search_resp.status_code >= 400 or search_code not in (0, "0", None):
-            raise HTTPException(502, "抖音关键词视频搜索失败: " + json.dumps(search_payload, ensure_ascii=False))
-        videos = search_data.get("list", search_data.get("video_list", [])) or []
-        app_access = await _douyin_app_token()
-        now = int(time.time())
-        results = []
-        checked_videos = 0
-        for video in videos:
-            sec_item_id = str(video.get("sec_item_id", "") or "")
-            if not sec_item_id:
-                continue
-            checked_videos += 1
-            comment_params = {"sec_item_id": sec_item_id, "cursor": 0, "count": 50}
-            comment_resp = await client.get(
-                "https://open.douyin.com/video/search/comment/list/",
-                params=comment_params,
-                headers={"access-token": app_access, "Content-Type": "application/json"},
+        for _ in range(video_pages):
+            search_resp = await client.get(
+                "https://open.douyin.com/video/search/",
+                params={"open_id": token.open_id, "cursor": video_cursor, "count": count, "keyword": keyword},
+                headers=user_headers,
             )
             try:
-                comment_payload = comment_resp.json()
+                search_payload = search_resp.json()
             except ValueError:
-                continue
-            comment_data = comment_payload.get("data", {})
-            comment_code = comment_data.get("error_code", comment_payload.get("error_code", 0))
-            if comment_resp.status_code >= 400 or comment_code not in (0, "0", None):
-                continue
-            for comment in (comment_data.get("list", []) or []):
-                created = comment.get("create_time")
-                try:
-                    created = int(created)
-                except (TypeError, ValueError):
+                raise HTTPException(502, "抖音关键词视频搜索返回非 JSON")
+            search_data = search_payload.get("data", {})
+            search_code = search_data.get("error_code", search_payload.get("error_code", 0))
+            if search_resp.status_code >= 400 or search_code not in (0, "0", None):
+                raise HTTPException(502, "抖音关键词视频搜索失败: " + json.dumps(search_payload, ensure_ascii=False))
+
+            videos = search_data.get("list", search_data.get("video_list", [])) or []
+            video_cursor = search_data.get("cursor", video_cursor)
+            has_more_videos = bool(search_data.get("has_more", False))
+
+            for video in videos:
+                sec_item_id = str(video.get("sec_item_id", "") or "")
+                if not sec_item_id or sec_item_id in seen_videos:
                     continue
-                age = now - created
-                if age < 0 or age > within_seconds:
-                    continue
-                content = str(comment.get("content", "") or "")
-                parsed = classify_comment(content)
-                # 货客只收金条/银条相关明确商业意向，不收木材或泛商品求购。
-                terms = parsed.get("product_terms", [])
-                if not any(term in ("金条", "黄金", "银条", "白银", "金币", "银币", "金砖") for term in terms):
-                    continue
-                if parsed.get("intent_type") not in ("high_intent", "medium_intent") or parsed.get("intent_score", 0) < 70:
-                    continue
-                results.append({
-                    "platform": "douyin",
-                    "keyword": keyword,
-                    "comment_id": str(comment.get("comment_id", "")),
-                    "content": content,
-                    "create_time": created,
-                    "age_seconds": age,
-                    "comment_user_id": str(comment.get("comment_user_id", comment.get("user_id", ""))),
-                    "nickname": comment.get("nickname", comment.get("user_nickname", "")),
-                    "intent_type": parsed["intent_type"],
-                    "intent_score": parsed["intent_score"],
-                    "product_terms": terms,
-                    "quantity": parsed.get("quantity") or "",
-                    "unit": parsed.get("unit") or "",
-                    "price_mentioned": parsed.get("price_mentioned") or "",
-                    "post_id": sec_item_id,
-                    "post_title": str(video.get("title", video.get("desc", "")) or ""),
-                    "post_url": str(video.get("share_url", video.get("share_url_", "")) or ""),
-                })
+                seen_videos.add(sec_item_id)
+                checked_videos += 1
+                comment_cursor = 0
+                for _ in range(comment_pages):
+                    comment_resp = await client.get(
+                        "https://open.douyin.com/video/search/comment/list/",
+                        params={"sec_item_id": sec_item_id, "cursor": comment_cursor, "count": 50},
+                        headers=app_headers,
+                    )
+                    try:
+                        comment_payload = comment_resp.json()
+                    except ValueError:
+                        break
+                    comment_data = comment_payload.get("data", {})
+                    comment_code = comment_data.get("error_code", comment_payload.get("error_code", 0))
+                    if comment_resp.status_code >= 400 or comment_code not in (0, "0", None):
+                        break
+
+                    for comment in (comment_data.get("list", []) or []):
+                        comment_id = str(comment.get("comment_id", "") or "")
+                        created = comment.get("create_time")
+                        try:
+                            created = int(created)
+                        except (TypeError, ValueError):
+                            continue
+                        age = now - created
+                        if age < 0 or age > within_seconds:
+                            continue
+                        content = str(comment.get("content", "") or "")
+                        parsed = classify_comment(content)
+                        terms = parsed.get("product_terms", [])
+                        if not any(term in ("金条", "黄金", "银条", "白银", "金币", "银币", "金砖") for term in terms):
+                            continue
+                        if parsed.get("intent_type") not in ("high_intent", "medium_intent") or parsed.get("intent_score", 0) < 70:
+                            continue
+                        dedupe_key = comment_id or f"{sec_item_id}:{created}:{content}"
+                        if dedupe_key in seen_comments:
+                            continue
+                        seen_comments.add(dedupe_key)
+                        results.append({
+                            "platform": "douyin", "keyword": keyword,
+                            "comment_id": comment_id, "content": content,
+                            "create_time": created, "age_seconds": age,
+                            "comment_user_id": str(comment.get("comment_user_id", comment.get("user_id", ""))),
+                            "nickname": comment.get("nickname", comment.get("user_nickname", "")),
+                            "intent_type": parsed["intent_type"], "intent_score": parsed["intent_score"],
+                            "product_terms": terms, "quantity": parsed.get("quantity") or "",
+                            "unit": parsed.get("unit") or "", "price_mentioned": parsed.get("price_mentioned") or "",
+                            "post_id": sec_item_id,
+                            "post_title": str(video.get("title", video.get("desc", "")) or ""),
+                            "post_url": str(video.get("share_url", "") or ""),
+                        })
+                    comment_cursor = comment_data.get("cursor", comment_cursor)
+                    if not comment_data.get("has_more", False):
+                        break
+
+            if not has_more_videos:
+                break
+
+    search_data = {"cursor": video_cursor, "has_more": has_more_videos}
+
     results.sort(key=lambda x: x["create_time"], reverse=True)
     return {
         "ok": True, "platform": "douyin", "keyword": keyword,
