@@ -363,9 +363,19 @@ async def sync_social_lead_to_zoho(lead_id: int, authorization: str | None = Hea
         record = {"Last_Name": lead.author_nickname.strip() or "平台用户",
                   "Company": "社交平台客户", "Lead_Source": "Other", "Description": description}
         domain = (token.api_domain or cfg("ZOHO_API_DOMAIN", "https://www.zohoapis.com")).rstrip("/")
+        # Optional crash-safe deduplication: configure a Zoho Leads single-line field
+        # marked both Unique and External ID. Never assume a custom field exists.
+        external_id_field = cfg("ZOHO_SOCIAL_EXTERNAL_ID_FIELD")
+        if external_id_field:
+            record[external_id_field] = f"{lead.platform}:{lead.platform_content_id}"
+            zoho_endpoint = "/crm/v8/Leads/upsert"
+            zoho_payload = {"data": [record], "duplicate_check_fields": [external_id_field]}
+        else:
+            zoho_endpoint = "/crm/v8/Leads"
+            zoho_payload = {"data": [record]}
         try:
             async with httpx.AsyncClient(timeout=25) as c:
-                resp = await c.post(domain + "/crm/v8/Leads", headers={"Authorization":"Zoho-oauthtoken " + unseal(token.access)}, json={"data":[record]})
+                resp = await c.post(domain + zoho_endpoint, headers={"Authorization":"Zoho-oauthtoken " + unseal(token.access)}, json=zoho_payload)
             result = resp.json()
             if resp.status_code >= 400 or not result.get("data") or result["data"][0].get("status") != "success":
                 raise HTTPException(502, "Zoho 同步失败: " + _json.dumps(result, ensure_ascii=False))
