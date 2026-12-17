@@ -8,6 +8,7 @@
 - Zoho CRM：OAuth offline 授权、授权码换 token、refresh token 刷新。
 - 线索入口：`POST /api/leads`，通过 Bearer API key 鉴权，按 source + source_id 去重。
 - Zoho：`POST /api/leads/{id}/sync-zoho`，调用 CRM v8 Leads/upsert，按 Email/Phone 去重。
+- 社交评论线索同步：默认创建 Zoho Leads；可选配置 `ZOHO_SOCIAL_EXTERNAL_ID_FIELD`，使用 Zoho 中已创建并标记为 Unique + External ID 的单行字段执行 Upsert，以平台+评论 ID 防止服务端异常重试时重复建档。该字段不能由货客擅自假设存在；Zoho 官方说明 External ID 需要在 CRM 中创建，且仅 Enterprise/Ultimate 版本提供。
 - `GET /api/status` 返回授权状态，不返回任何密钥或 token。
 
 ## 启动
