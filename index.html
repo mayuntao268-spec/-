@@ -94,6 +94,12 @@ header{display:flex;justify-content:space-between;align-items:center;padding:18p
 .altar.lit .altar-incense-glow{animation:incenseGlow 2.4s ease-in-out infinite alternate}
 @keyframes incenseGlow{from{opacity:.45;transform:translateZ(75px) scale(.85)}to{opacity:1;transform:translateZ(75px) scale(1.18)}}
 @media(max-width:390px){.hanging-lantern.left{left:16%}.hanging-lantern.right{right:16%}.side-screen{width:12%}.rear-wall{left:14%;right:14%}}
+/* Real drawn-stick lift animation */
+.stick{z-index:2;transition:transform .72s cubic-bezier(.18,.78,.22,1),opacity .45s,filter .45s}
+.stick.selected{z-index:9;transform:translateY(-118px) rotate(1deg)!important;filter:drop-shadow(0 0 8px #ffd58a);box-shadow:0 0 7px #f6d18b, inset 1px 0 #fff0b8}
+.stick.settled{opacity:.48;transform:translateY(8px) rotate(0deg)!important;animation:none!important}
+.draw-area.drawing .tube{animation:tubeShake .18s ease-in-out infinite alternate}
+@keyframes tubeShake{from{transform:rotate(-3deg) translateX(-2px)}to{transform:rotate(3deg) translateX(2px)}}
 </style></head>
 <body><main class="app">
 <header><div><div class="brand">問 天</div><div class="sub">心有所问 · 自有回响</div></div><button class="sound" id="soundBtn">♪ 静心模式</button></header>
@@ -139,7 +145,7 @@ const poems=[
 ['上上签','花开逢故人','人与人的善意可能带来新的连接。真诚表达，也要清楚自己的边界。','主动沟通，合作前明确责任与条件。'],
 ['中平签','潮平两岸阔','局面仍在变化，信息比猜测更重要。多观察一步，再决定如何前行。','核实消息，分阶段行动。']
 ];
-$('shakeBtn').onclick=()=>{const area=$('drawArea');if(area.classList.contains('drawing'))return;area.classList.add('drawing');$('shakeBtn').disabled=true;$('result').classList.remove('show');setTimeout(()=>{area.classList.remove('drawing');$('shakeBtn').disabled=false;const p=poems[Math.floor(Math.random()*poems.length)];const n=Math.floor(Math.random()*100)+1;currentDraw={title:p[1],detail:$('topic').value+' · '+p[0]+' · 第'+n+'签'};$('rank').textContent='第 '+String(n).padStart(2,'0')+' 签 · '+p[0]+' · '+$('topic').value;$('poemTitle').textContent=p[1];$('poemLine').textContent='签诗：'+p[2];$('interpret').textContent='签意：'+p[3]+'\n\n提示：签文是传统文化体验内容，不代表对未来的确定预测。涉及健康、法律、投资等事项，请以可靠专业意见为准。';$('result').classList.add('show');toast('请签完成')},1800)};
+$('shakeBtn').onclick=()=>{const area=$('drawArea');if(area.classList.contains('drawing'))return;const sticks=[...area.querySelectorAll('.stick')];sticks.forEach(s=>s.classList.remove('selected','settled'));area.classList.add('drawing');$('shakeBtn').disabled=true;$('result').classList.remove('show');const chosen=Math.floor(Math.random()*sticks.length);setTimeout(()=>{area.classList.remove('drawing');sticks.forEach((s,i)=>{if(i===chosen)s.classList.add('selected');else s.classList.add('settled')});setTimeout(()=>{const p=poems[Math.floor(Math.random()*poems.length)];const n=Math.floor(Math.random()*100)+1;currentDraw={title:p[1],detail:$('topic').value+' · '+p[0]+' · 第'+n+'签'};$('rank').textContent='第 '+String(n).padStart(2,'0')+' 签 · '+p[0]+' · '+$('topic').value;$('poemTitle').textContent=p[1];$('poemLine').textContent='签诗：'+p[2];$('interpret').textContent='签意：'+p[3]+'\n\n提示：签文是传统文化体验内容，不代表对未来的确定预测。涉及健康、法律、投资等事项，请以可靠专业意见为准。';$('result').classList.add('show');$('shakeBtn').disabled=false;toast('签枝已抽出，请查看签文')},850)},1800)};
 $('saveDraw').onclick=()=>{if(currentDraw){addRecord(currentDraw);toast('签文已保存') }};
 $('calcBtn').onclick=()=>{const v=$('birth').value;if(!v){toast('请先选择出生日期');return}const d=new Date(v+'T12:00:00');const m=d.getMonth()+1,day=d.getDate();const signs=['摩羯座','水瓶座','双鱼座','白羊座','金牛座','双子座','巨蟹座','狮子座','处女座','天秤座','天蝎座','射手座'];const edges=[20,19,21,21,21,22,23,23,23,23,22,22];const sign=(day<edges[m-1]?signs[(m+10)%12]:signs[m-1]);const animals=['鼠','牛','虎','兔','龙','蛇','马','羊','猴','鸡','狗','猪'];const animal=animals[((d.getFullYear()-4)%12+12)%12];$('destinyResult').innerHTML='<div class="big">'+animal+'年 · '+sign+'</div><p>出生日期：'+v+'<br>出生时间：'+($('birthtime').value||'未填写')+'<br><br>这是一份基础民俗信息提示，不是完整八字排盘。准确的四柱、真太阳时、节气换月及大运计算需要专业历法规则，当前版本不会用简化算法冒充完整命盘。</p>'; $('destinyResult').classList.add('show')};
 $('clearHistory').onclick=()=>{if(confirm('确定清空本机所有问事记录吗？')){localStorage.removeItem('wentian-records');renderHistory();toast('记录已清空')}};
