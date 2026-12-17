@@ -452,6 +452,7 @@ async def search_douyin_keyword_comments(
         raise HTTPException(401, "Unauthorized")
     token = get_token("douyin")
     _require_scope(token, "video.search")
+    _require_scope(token, "video.search.comment")
     if not token.open_id:
         raise HTTPException(409, "抖音授权未返回 open_id，请重新完成账号授权")
     access = unseal(token.access)
@@ -506,7 +507,7 @@ async def search_douyin_keyword_comments(
                 terms = parsed.get("product_terms", [])
                 if not any(term in ("金条", "黄金", "银条", "白银", "金币", "银币", "金砖") for term in terms):
                     continue
-                if parsed.get("intent_score", 0) < 70:
+                if parsed.get("intent_type") not in ("high_intent", "medium_intent") or parsed.get("intent_score", 0) < 70:
                     continue
                 results.append({
                     "platform": "douyin",
