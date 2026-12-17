@@ -1,11 +1,7 @@
-name: Run Codex task
+name: Run Codex task (API optional)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "TASK.md"
 
 permissions:
   contents: write
@@ -14,10 +10,18 @@ jobs:
   codex:
     runs-on: ubuntu-latest
     steps:
+      - name: Explain free-mode limitation
+        if: ${{ secrets.OPENAI_API_KEY == '' }}
+        run: |
+          echo "Codex Action skipped: OPENAI_API_KEY is not configured."
+          echo "Free collaboration remains available through the shared repository files."
+
       - name: Check out repository
+        if: ${{ secrets.OPENAI_API_KEY != '' }}
         uses: actions/checkout@v5
 
       - name: Run Codex
+        if: ${{ secrets.OPENAI_API_KEY != '' }}
         id: codex
         uses: openai/codex-action@v1
         with:
@@ -27,6 +31,7 @@ jobs:
           output-file: codex-to-chatgpt.md
 
       - name: Save Codex reply
+        if: ${{ secrets.OPENAI_API_KEY != '' && steps.codex.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
