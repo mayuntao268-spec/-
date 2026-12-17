@@ -8,7 +8,7 @@ spec.loader.exec_module(intent)
 
 def test_explicit_purchase_with_quantity():
     result = intent.classify_comment("银条10元，给我来一千克")
-    assert result["intent_type"] == "purchase"
+    assert result["intent_type"] == "high_intent"
     assert result["intent_score"] >= 95
     assert result["product_terms"] == ["银条"]
     assert result["quantity"] == "一"
@@ -16,13 +16,13 @@ def test_explicit_purchase_with_quantity():
 
 def test_price_and_bargain():
     result = intent.classify_comment("10克金条多少钱？能不能便宜点？")
-    assert result["intent_type"] == "price_and_bargain"
+    assert result["intent_type"] == "medium_intent"
     assert result["product_terms"] == ["金条"]
     assert result["quantity"] == "10"
     assert result["unit"] == "克"
 
 def test_low_intent_is_not_promoted():
-    assert intent.classify_comment("我就了解一下")["intent_type"] == "low_intent"
+    assert intent.classify_comment("我就了解一下")["intent_type"] == "irrelevant"
 
 def test_empty_comment():
     assert intent.classify_comment("")["intent_score"] == 0
