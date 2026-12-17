@@ -32,6 +32,8 @@ class Token(Base):
     refresh=Column(Text)
     expires_at=Column(Integer,default=0)
     refresh_expires_at=Column(Integer,default=0)
+    api_domain=Column(String,default="")
+    accounts_url=Column(String,default="")
     scopes=Column(Text,default="")
     open_id=Column(String,default="")
     updated_at=Column(DateTime,default=lambda:datetime.now(timezone.utc))
@@ -76,7 +78,7 @@ def seal(v):
 def unseal(v):
     secret_ready()
     return fernet.decrypt(v.encode()).decode() if v else ""
-def save_token(platform,data):
+def save_token(platform,data,accounts_url=""):
     db=Session()
     try:
         row=db.query(Token).filter_by(platform=platform).first()
@@ -89,6 +91,8 @@ def save_token(platform,data):
         if refresh: row.refresh=seal(refresh)
         row.expires_at=now+int(data.get("expires_in",data.get("expiresIn",0)) or 0)
         row.refresh_expires_at=now+int(data.get("refresh_token_expires_in",data.get("refreshTokenExpiresIn",0)) or 0)
+        row.api_domain=data.get("api_domain",row.api_domain or "")
+        if accounts_url: row.accounts_url=accounts_url
         row.scopes=",".join(data.get("scope",data.get("scopes",[])) if isinstance(data.get("scope",data.get("scopes",[])),list) else [str(data.get("scope",""))])
         row.open_id=str(data.get("open_id",data.get("openId","")))
         row.updated_at=datetime.now(timezone.utc)
@@ -131,7 +135,7 @@ async def oauth_start(platform:str):
     return RedirectResponse(url)
 
 @app.get("/oauth/{platform}/callback")
-async def oauth_callback(platform:str,code:str="",state:str="",error:str=""):
+async def oauth_callback(platform:str,code:str="",state:str="",error:str="",accounts_server:str="",location:str=""):
     if error: raise HTTPException(400,"用户拒绝授权: "+error)
     verify_state(state,platform)
     if not code: raise HTTPException(400,"授权回调缺少 code")
@@ -148,14 +152,14 @@ async def oauth_callback(platform:str,code:str="",state:str="",error:str=""):
             payload=r.json()
             if payload.get("result")!=1: raise HTTPException(502,"快手授权失败: "+str(payload))
         elif platform=="zoho":
-            accounts=cfg("ZOHO_ACCOUNTS_URL","https://accounts.zoho.com")
+            accounts=(accounts_server or cfg("ZOHO_ACCOUNTS_URL","https://accounts.zoho.com")).rstrip("/")
             data={"grant_type":"authorization_code","client_id":cfg("ZOHO_CLIENT_ID"),"client_secret":cfg("ZOHO_CLIENT_SECRET"),"redirect_uri":APP_BASE_URL+"/oauth/zoho/callback","code":code}
             r=await c.post(accounts+"/oauth/v2/token",data=data)
             payload=r.json()
             if "access_token" not in payload: raise HTTPException(502,"Zoho 授权失败: "+str(payload))
-            if payload.get("api_domain"): os.environ["ZOHO_API_DOMAIN"]=payload["api_domain"]
+            if payload.get("api_domain"): payload["api_domain"]=payload["api_domain"].rstrip("/")
         else: raise HTTPException(404,"未知平台")
-    save_token(platform,payload)
+    save_token(platform,payload,accounts_server if platform=="zoho" else "")
     return {"ok":True,"platform":platform,"message":"授权凭证已加密保存","scopes":payload.get("scopes",payload.get("scope",[]))}
 
 @app.post("/oauth/{platform}/refresh")
@@ -172,13 +176,13 @@ async def oauth_refresh(platform:str):
             r=await c.get("https://open.kuaishou.com/oauth2/refresh_token",params=params); payload=r.json()
             if payload.get("result")!=1: raise HTTPException(502,"快手刷新失败: "+str(payload))
         elif platform=="zoho":
-            accounts=cfg("ZOHO_ACCOUNTS_URL","https://accounts.zoho.com")
+            accounts=(row.accounts_url or cfg("ZOHO_ACCOUNTS_URL","https://accounts.zoho.com")).rstrip("/")
             r=await c.post(accounts+"/oauth/v2/token",data={"grant_type":"refresh_token","client_id":cfg("ZOHO_CLIENT_ID"),"client_secret":cfg("ZOHO_CLIENT_SECRET"),"refresh_token":refresh})
             payload=r.json()
             if "access_token" not in payload: raise HTTPException(502,"Zoho 刷新失败: "+str(payload))
         else: raise HTTPException(404,"未知平台")
     # Providers may rotate refresh tokens; persist the new one atomically.
-    save_token(platform,payload)
+    save_token(platform,payload,row.accounts_url)
     return {"ok":True,"platform":platform,"expires_in":payload.get("expires_in",payload.get("expiresIn"))}
 
 class LeadIn(BaseModel):
@@ -200,8 +204,9 @@ async def receive_lead(item:LeadIn,authorization:str|None=Header(default=None)):
     db=Session()
     try:
         row=None
-        if item.source_id: row=db.query(Lead).filter_by(source=item.source,source_id=item.source_id).first()
-        if not row: row=Lead(source=item.source,source_id=item.source_id); db.add(row)
+        source_id=item.source_id or secrets.token_hex(16)
+        row=db.query(Lead).filter_by(source=item.source,source_id=source_id).first()
+        if not row: row=Lead(source=item.source,source_id=source_id); db.add(row)
         for k,v in item.model_dump().items(): setattr(row,k,v)
         db.commit(); db.refresh(row)
         return {"ok":True,"lead_id":row.id,"status":row.sync_status}
@@ -222,7 +227,7 @@ async def sync_zoho(lead_id:int,authorization:str|None=Header(default=None)):
         record={"Last_Name":lead.name.strip() or "未提供","Company":lead.company or "未提供","Lead_Source":"Other","Description":f"来源平台: {lead.source}\n产品: {lead.product}\n地区: {lead.region}\n公开需求: {lead.content}\n联系方式授权状态: {lead.consent}"}
         if lead.phone: record["Phone"]=lead.phone
         if lead.email: record["Email"]=lead.email
-        domain=cfg("ZOHO_API_DOMAIN","https://www.zohoapis.com").rstrip("/")
+        domain=(row_token.api_domain or cfg("ZOHO_API_DOMAIN","https://www.zohoapis.com")).rstrip("/")
         async with httpx.AsyncClient(timeout=25) as c:
             resp=await c.post(domain+"/crm/v8/Leads/upsert",headers={"Authorization":"Zoho-oauthtoken "+unseal(row_token.access)},json={"data":[record],"duplicate_check_fields":["Email","Phone"] if lead.email and lead.phone else (["Email"] if lead.email else (["Phone"] if lead.phone else []))})
         result=resp.json()
