@@ -578,7 +578,6 @@ async def search_douyin_keyword_comments(
         raise HTTPException(401, "Unauthorized")
     token = get_token("douyin")
     _require_scope(token, "video.search")
-    _require_scope(token, "video.search.comment")
     if not token.open_id:
         raise HTTPException(409, "抖音授权未返回 open_id，请重新完成账号授权")
 
