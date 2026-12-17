@@ -208,6 +208,8 @@ async def receive_lead(item:LeadIn,authorization:str|None=Header(default=None)):
         row=db.query(Lead).filter_by(source=item.source,source_id=source_id).first()
         if not row: row=Lead(source=item.source,source_id=source_id); db.add(row)
         for k,v in item.model_dump().items(): setattr(row,k,v)
+        # Keep the generated id when the caller did not supply one.
+        row.source_id=source_id
         db.commit(); db.refresh(row)
         return {"ok":True,"lead_id":row.id,"status":row.sync_status}
     finally: db.close()
