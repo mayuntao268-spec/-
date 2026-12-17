@@ -1,6 +1,5 @@
 name: Build uploaded WenTian Android project
 on:
-  push:
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,10 +14,6 @@ jobs:
           unzip -q 'WenTianAndroid整合工程.zip' -d /tmp/wentian-src
           test -f /tmp/wentian-src/WenTianAndroid/settings.gradle
           test -f /tmp/wentian-src/WenTianAndroid/app/src/main/AndroidManifest.xml
-      - name: Apply immersive visual redesign
-        run: |
-          cat wentian-visual-pass.css >> /tmp/wentian-src/WenTianAndroid/app/src/main/assets/index.html
-          test -s /tmp/wentian-src/WenTianAndroid/app/src/main/assets/assets/incense-clean-scene.png
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
