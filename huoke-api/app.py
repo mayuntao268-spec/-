@@ -338,8 +338,22 @@ async def sync_social_lead_to_zoho(lead_id: int, authorization: str | None = Hea
             raise HTTPException(404, "社交线索不存在")
         if lead.intent_type not in ("high_intent", "medium_intent") or lead.intent_score < 70:
             raise HTTPException(422, "仅允许同步高意向/中意向黄金白银客户")
-        if lead.zoho_id:
+        if lead.zoho_id or lead.status == "synced":
             return {"ok": True, "social_lead_id": lead.id, "zoho_id": lead.zoho_id, "status": "already_synced"}
+        # Claim the row atomically before calling Zoho. This prevents concurrent
+        # retries from creating duplicate CRM records for the same platform comment.
+        claimed = db.query(SocialLead).filter(
+            SocialLead.id == lead.id,
+            SocialLead.zoho_id == "",
+            SocialLead.status != "syncing",
+            SocialLead.status != "synced",
+        ).update({SocialLead.status: "syncing"}, synchronize_session=False)
+        db.commit()
+        db.refresh(lead)
+        if not claimed:
+            if lead.zoho_id or lead.status == "synced":
+                return {"ok": True, "social_lead_id": lead.id, "zoho_id": lead.zoho_id, "status": "already_synced"}
+            return {"ok": True, "social_lead_id": lead.id, "status": "sync_in_progress"}
         description = (
             f"平台：{lead.platform}\\n内容类型：{lead.content_type}\\n评论原文：{lead.content_text}\\n"
             f"商品：{lead.product_terms}\\n数量：{lead.quantity}{lead.unit}\\n提及价格：{lead.price_mentioned}\\n"
@@ -349,14 +363,24 @@ async def sync_social_lead_to_zoho(lead_id: int, authorization: str | None = Hea
         record = {"Last_Name": lead.author_nickname.strip() or "平台用户",
                   "Company": "社交平台客户", "Lead_Source": "Other", "Description": description}
         domain = (token.api_domain or cfg("ZOHO_API_DOMAIN", "https://www.zohoapis.com")).rstrip("/")
-        async with httpx.AsyncClient(timeout=25) as c:
-            resp = await c.post(domain + "/crm/v8/Leads", headers={"Authorization":"Zoho-oauthtoken " + unseal(token.access)}, json={"data":[record]})
-        result = resp.json()
-        if resp.status_code >= 400 or not result.get("data") or result["data"][0].get("status") != "success":
-            raise HTTPException(502, "Zoho 同步失败: " + _json.dumps(result, ensure_ascii=False))
-        lead.zoho_id = str(result["data"][0].get("details", {}).get("id", ""))
-        db.commit()
-        return {"ok": True, "social_lead_id": lead.id, "zoho_id": lead.zoho_id, "status": "synced"}
+        try:
+            async with httpx.AsyncClient(timeout=25) as c:
+                resp = await c.post(domain + "/crm/v8/Leads", headers={"Authorization":"Zoho-oauthtoken " + unseal(token.access)}, json={"data":[record]})
+            result = resp.json()
+            if resp.status_code >= 400 or not result.get("data") or result["data"][0].get("status") != "success":
+                raise HTTPException(502, "Zoho 同步失败: " + _json.dumps(result, ensure_ascii=False))
+            lead.zoho_id = str(result["data"][0].get("details", {}).get("id", ""))
+            if not lead.zoho_id:
+                raise HTTPException(502, "Zoho 返回成功但没有线索 ID，暂不标记同步完成")
+            lead.status = "synced"
+            db.commit()
+            return {"ok": True, "social_lead_id": lead.id, "zoho_id": lead.zoho_id, "status": "synced"}
+        except Exception as exc:
+            lead.status = "new"
+            db.commit()
+            if isinstance(exc, HTTPException):
+                raise
+            raise HTTPException(502, "Zoho 请求异常，已释放同步锁，可安全重试: " + str(exc))
     finally:
         db.close()
 
@@ -552,8 +576,11 @@ async def search_douyin_keyword_comments(
                 raise HTTPException(502, "抖音关键词视频搜索失败: " + json.dumps(search_payload, ensure_ascii=False))
 
             videos = search_data.get("list", search_data.get("video_list", [])) or []
-            video_cursor = search_data.get("cursor", video_cursor)
+            next_video_cursor = search_data.get("cursor", video_cursor)
             has_more_videos = bool(search_data.get("has_more", False))
+            if has_more_videos and next_video_cursor == video_cursor:
+                raise HTTPException(502, "抖音视频搜索分页游标未前进，已停止扫描以防重复请求")
+            video_cursor = next_video_cursor
 
             for video in videos:
                 sec_item_id = str(video.get("sec_item_id", "") or "")
@@ -571,11 +598,11 @@ async def search_douyin_keyword_comments(
                     try:
                         comment_payload = comment_resp.json()
                     except ValueError:
-                        break
+                        raise HTTPException(502, "抖音评论分页返回非 JSON，已停止本次扫描，避免把不完整结果当成完整结果")
                     comment_data = comment_payload.get("data", {})
                     comment_code = comment_data.get("error_code", comment_payload.get("error_code", 0))
                     if comment_resp.status_code >= 400 or comment_code not in (0, "0", None):
-                        break
+                        raise HTTPException(502, "抖音评论分页读取失败: " + json.dumps(comment_payload, ensure_ascii=False))
 
                     for comment in (comment_data.get("list", []) or []):
                         comment_id = str(comment.get("comment_id", "") or "")
@@ -611,9 +638,12 @@ async def search_douyin_keyword_comments(
                             "post_title": str(video.get("title", video.get("desc", "")) or ""),
                             "post_url": str(video.get("share_url", "") or ""),
                         })
-                    comment_cursor = comment_data.get("cursor", comment_cursor)
+                    next_comment_cursor = comment_data.get("cursor", comment_cursor)
                     if not comment_data.get("has_more", False):
                         break
+                    if next_comment_cursor == comment_cursor:
+                        raise HTTPException(502, "抖音评论分页游标未前进，已停止扫描以防重复请求")
+                    comment_cursor = next_comment_cursor
 
             if not has_more_videos:
                 break
