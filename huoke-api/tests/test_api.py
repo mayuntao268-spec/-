@@ -235,3 +235,17 @@ def test_keyword_search_requires_comment_scope():
     response = client.get("/api/douyin/keyword-comments?keyword=金条", headers=AUTH)
     assert response.status_code == 403
     assert "video.search.comment" in response.text
+
+
+def test_social_comment_intake_discards_non_buyer_comments():
+    response = client.post(
+        "/api/social-comments",
+        headers=AUTH,
+        json={
+            "platform": "douyin",
+            "platform_content_id": "irrelevant-1",
+            "content_text": "白银最近行情怎么样？",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["accepted"] is False
