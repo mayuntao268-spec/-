@@ -392,7 +392,9 @@ import hashlib as _hashlib
 @app.post("/webhooks/kuaishou/live-comments")
 async def kuaishou_live_comment_webhook(request: Request):
     raw = await request.body()
-    secret = cfg("KUAISHOU_WEBHOOK_SECRET") or cfg("KUAISHOU_APP_SECRET")
+    # Official Webhook guide specifies MD5(raw_body + app_secret). Prefer the app secret;
+    # retain the older variable only as a compatibility alias for the same exact secret.
+    secret = cfg("KUAISHOU_APP_SECRET") or cfg("KUAISHOU_WEBHOOK_SECRET")
     expected_app = cfg("KUAISHOU_APP_ID")
     signature = request.headers.get("kwaisign", "")
     if not secret:
