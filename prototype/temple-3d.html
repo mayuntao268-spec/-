@@ -59,6 +59,14 @@ for(const x of [-5.7,5.7])for(const z of [-3.9,1.3]){
 cyl(.34,.42,6.4,red,x,3.35,z,24);cyl(.53,.48,.28,gold,x,.28,z);cyl(.56,.4,.25,gold,x,6.58,z);
 box(1.2,.2,.85,wood,x,6.83,z);
 }
+// layered roof eaves and carved bracket details
+for(const side of [-1,1]){
+ const e=new THREE.Mesh(new THREE.BoxGeometry(7.4,.22,.72),wood);e.position.set(side*2.8,7.05,-1.45);e.rotation.z=side*-.10;e.castShadow=true;scene.add(e);
+ const trim=new THREE.Mesh(new THREE.BoxGeometry(7.55,.075,.76),gold);trim.position.set(side*2.8,7.18,-1.45);trim.rotation.z=side*-.10;scene.add(trim);
+ for(let j=0;j<7;j++){const x=side*(.55+j*.72);box(.16,.48,.34,gold,x,6.85,-1.2,.18);box(.38,.12,.42,wood,x,7.06,-1.2);}
+}
+for(let i=-6;i<=6;i++){const stud=cyl(.075,.075,.12,goldBright,i*.52,7.42,-2.08,12);stud.rotation.x=Math.PI/2;}
+for(const x of [-6.8,-4.6,4.6,6.8]){const fin=cyl(.045,.12,.8,gold,x,7.22,-1.35,8);fin.rotation.z=x<0?-.65:.65;}
 // ornamental niche frame
 const arch=new THREE.Mesh(new THREE.TorusGeometry(2.05,.12,16,96),goldBright);arch.position.set(0,4.95,-4.2);arch.scale.set(1,1.16,1);scene.add(arch);
 const niche=box(4.9,4.7,.16,woodDark,0,3.9,-4.45);niche.position.z=-4.45;
@@ -70,6 +78,9 @@ sphere(.72,bronze,0,4.7,-3.95,.92,1.18,.68);
 sphere(.42,bronzeLight,0,5.75,-3.9,.92,1.08,.9);
 sphere(.12,bronzeLight,0,6.18,-3.86,1,1.15,.7);
 sphere(.055,woodDark,-.15,5.82,-3.12,.7,1,.5);sphere(.055,woodDark,.15,5.82,-3.12,.7,1,.5);
+sphere(.035,bronze,0,5.94,-3.08,.8,1,.6);
+for(const x of [-.43,.43])sphere(.13,bronzeLight,x,5.72,-3.82,.75,1.35,.65);
+for(let j=0;j<5;j++)sphere(.09,bronzeLight,0,6.12+j*.055,-3.9,.85,.7,.8);
 sphere(.7,bronze,0,3.75,-3.88,1.55,.35,.8);
 for(const x of [-.9,.9]){const arm=sphere(.22,bronze,x,4.4,-3.9,.85,1.7,.8);arm.rotation.z=x<0?-.35:.35;sphere(.22,bronzeLight,x*1.15,3.95,-3.8,1.2,.65,.7)}
 cyl(1.35,1.5,.45,gold,0,3.3,-3.9,48);cyl(1.55,1.55,.18,goldBright,0,3.55,-3.9,48);
@@ -99,17 +110,20 @@ const holder=cyl(.5,.62,.9,red,3.2,1.85,1.2,32);const holderRim=new THREE.Mesh(n
 for(let i=0;i<11;i++){const x=3.2+(Math.random()-.5)*.72,z=1.2+(Math.random()-.5)*.5;const s=cyl(.025,.03,1.55,mat(0xd8ae68,.2,.45),x,2.95+(Math.random()-.5)*.2,z,8);s.rotation.z=(Math.random()-.5)*.16}
 const floorLight=new THREE.PointLight(0xff9d45,16,12);floorLight.position.set(0,.35,3);scene.add(floorLight);
 // smoke particles, initialized hidden until incense lit
-const smokeGeo=new THREE.BufferGeometry();const N=520;const pos=new Float32Array(N*3),alpha=new Float32Array(N);const vel=[];
+const smokeGeo=new THREE.BufferGeometry();const N=520;const pos=new Float32Array(N*3),alpha=new Float32Array(N),sizes=new Float32Array(N);const vel=[];
 for(let i=0;i<N;i++){pos[i*3]=0;pos[i*3+1]=-100;pos[i*3+2]=0;alpha[i]=0;vel.push({x:0,y:0,z:0,life:0})}
-smokeGeo.setAttribute('position',new THREE.BufferAttribute(pos,3));const smokeMat=new THREE.PointsMaterial({color:0xd8c9b5,size:.12,transparent:true,opacity:.34,depthWrite:false,blending:THREE.AdditiveBlending});const smokeCloud=new THREE.Points(smokeGeo,smokeMat);scene.add(smokeCloud);
+smokeGeo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+smokeGeo.setAttribute('aAlpha',new THREE.BufferAttribute(alpha,1));smokeGeo.setAttribute('aSize',new THREE.BufferAttribute(sizes,1));
+const smokeMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:`attribute float aAlpha;attribute float aSize;varying float vAlpha;void main(){vAlpha=aAlpha;vec4 mv=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mv;gl_PointSize=aSize*(260.0/-mv.z);}`,fragmentShader:`varying float vAlpha;void main(){float d=length(gl_PointCoord-vec2(.5));float soft=1.0-smoothstep(.12,.5,d);gl_FragColor=vec4(vec3(.78,.73,.66),soft*vAlpha*.34);}`});
+const smokeCloud=new THREE.Points(smokeGeo,smokeMat);scene.add(smokeCloud);
 let lit=false,clock=new THREE.Clock();
 function ignite(){lit=true;incense.forEach((o)=>{o.ember.intensity=2.8});document.querySelector('#note').textContent='香已点燃 · 烟气正在上升';}
 document.querySelector('#light').onclick=ignite;
 document.querySelector('#reset').onclick=()=>{camera.position.set(0,4.4,11.8);controls.target.set(0,2.2,0);controls.update()};
-function animate(){requestAnimationFrame(animate);const t=clock.getElapsedTime(),dt=Math.min(clock.getDelta(),.04);
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;
 incense.forEach((o,i)=>{o.g.rotation.z=Math.sin(t*.8+i)*.012;if(lit){o.ember.intensity=2.2+Math.sin(t*8+i)*.7}});
-if(lit){for(let i=0;i<N;i++){const k=i*3,v=vel[i];if(v.life<=0){const source=Math.floor(Math.random()*3);v.x=(source-1)*.24+(Math.random()-.5)*.08;v.y=3.85;v.z=1.1+(Math.random()-.5)*.08;v.life=1;v.vx=(Math.random()-.5)*.18;v.vy=.45+Math.random()*.45;v.vz=(Math.random()-.5)*.12}
-v.life+=dt*.16;v.x+=v.vx*dt+Math.sin(t*1.8+i)*.002;v.y+=v.vy*dt;v.z+=v.vz*dt;if(v.life>1.6||v.y>7.1){v.life=0;pos[k+1]=-100}else{pos[k]=v.x;pos[k+1]=v.y;pos[k+2]=v.z}}smokeGeo.attributes.position.needsUpdate=true}
+if(lit){for(let i=0;i<N;i++){const k=i*3,v=vel[i];if(v.life<=0){const source=Math.floor(Math.random()*3);v.x=(source-1)*.24+(Math.random()-.5)*.08;v.y=3.85;v.z=1.1+(Math.random()-.5)*.08;v.life=0;v.vx=(Math.random()-.5)*.18;v.vy=.45+Math.random()*.45;v.vz=(Math.random()-.5)*.12}
+v.life+=dt*.16;v.x+=v.vx*dt+Math.sin(t*1.8+i)*.002;v.y+=v.vy*dt;v.z+=v.vz*dt;if(v.life>1.6||v.y>7.1){v.life=0;pos[k+1]=-100;alpha[i]=0;sizes[i]=0}else{pos[k]=v.x;pos[k+1]=v.y;pos[k+2]=v.z;alpha[i]=Math.sin(Math.min(1,v.life/1.6)*Math.PI)*Math.min(1,v.life*3);sizes[i]=.08+v.life*.2}}smokeGeo.attributes.position.needsUpdate=true;smokeGeo.attributes.aAlpha.needsUpdate=true;smokeGeo.attributes.aSize.needsUpdate=true}
 controls.update();renderer.render(scene,camera)}
 animate();
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2))});
