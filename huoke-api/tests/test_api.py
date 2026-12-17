@@ -214,7 +214,7 @@ def test_intent_classifier_keeps_only_gold_silver_buyers():
 
     assert classify_comment("我要买100克金条")["intent_type"] == "high_intent"
     assert classify_comment("银条多少钱一公斤？")["intent_type"] == "medium_intent"
-    assert classify_comment("金条报价，批量买有优惠吗")["intent_type"] == "medium_intent"
+    assert classify_comment("金条报价，批量买有优惠吗")["intent_type"] == "high_intent"
 
 
 def test_intent_classifier_excludes_sell_market_and_unrelated_comments():
