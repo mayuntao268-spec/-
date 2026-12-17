@@ -361,6 +361,69 @@ async def sync_social_lead_to_zoho(lead_id: int, authorization: str | None = Hea
         db.close()
 
 
+# --- Kuaishou official live-comment webhook ---
+import hmac as _hmac
+import hashlib as _hashlib
+
+@app.post("/webhooks/kuaishou/live-comments")
+async def kuaishou_live_comment_webhook(request: Request):
+    raw = await request.body()
+    secret = cfg("KUAISHOU_WEBHOOK_SECRET") or cfg("KUAISHOU_APP_SECRET")
+    expected_app = cfg("KUAISHOU_APP_ID")
+    signature = request.headers.get("kwaisign", "")
+    if not secret:
+        raise HTTPException(503, "缺少 KUAISHOU_WEBHOOK_SECRET")
+    expected = _hashlib.md5(raw + secret.encode("utf-8")).hexdigest()
+    if not signature or not _hmac.compare_digest(expected.lower(), signature.lower()):
+        raise HTTPException(401, "快手 Webhook 签名校验失败")
+    try:
+        envelope = _json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(400, "快手 Webhook JSON 格式错误")
+    if expected_app and str(envelope.get("app_id", "")) != expected_app:
+        raise HTTPException(403, "快手 Webhook app_id 不匹配")
+
+    data = envelope.get("data", {})
+    payload = data if isinstance(data, list) else data.get("payload", data.get("comments", [])) if isinstance(data, dict) else []
+    if not isinstance(payload, list):
+        payload = []
+    message_id = str(envelope.get("message_id", "") or "")
+    accepted, discarded = 0, 0
+    db = Session()
+    try:
+        for index, comment in enumerate(payload):
+            if not isinstance(comment, dict):
+                continue
+            content = str(comment.get("content", "") or "").strip()
+            if not content:
+                continue
+            parsed = classify_comment(content)
+            if parsed.get("intent_type") not in ("high_intent", "medium_intent") or parsed.get("intent_score", 0) < 70:
+                discarded += 1
+                continue
+            user = comment.get("userInfo", {}) or {}
+            business_id = str(comment.get("uniqueNo") or comment.get("comment_id") or f"{message_id}:{index}")
+            row = db.query(SocialLead).filter_by(platform="kuaishou", platform_content_id=business_id).first()
+            if row is None:
+                row = SocialLead(platform="kuaishou", platform_content_id=business_id)
+                db.add(row)
+            row.content_type = "comment"
+            row.content_text = content
+            row.author_platform_id = str(user.get("userId", "") or "")
+            row.author_nickname = str(user.get("userName", "") or "")
+            row.product_terms = _json.dumps(parsed["product_terms"], ensure_ascii=False)
+            row.quantity = parsed["quantity"] or ""
+            row.unit = parsed["unit"] or ""
+            row.price_mentioned = parsed["price_mentioned"] or ""
+            row.intent_type = parsed["intent_type"]
+            row.intent_score = parsed["intent_score"]
+            row.intent_reason = parsed["intent_reason"]
+            accepted += 1
+        db.commit()
+    finally:
+        db.close()
+    return {"result": 1, "message_id": message_id, "accepted": accepted, "discarded": discarded}
+
 # --- Official Douyin comment-read adapters ---
 from urllib.parse import quote as _quote
 
