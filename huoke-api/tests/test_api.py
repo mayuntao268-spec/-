@@ -320,7 +320,7 @@ def test_kuaishou_live_comment_webhook_accepts_signed_qualified_leads(monkeypatc
         ],
     }
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    signature = hashlib.md5(raw + secret.encode("utf-8")).hexdigest()
+    signature = app_module._kuaishou_webhook_signature(raw, secret)
     response = client.post(
         "/webhooks/kuaishou/live-comments",
         content=raw,
@@ -338,6 +338,17 @@ def test_kuaishou_live_comment_webhook_accepts_signed_qualified_leads(monkeypatc
     finally:
         db.close()
 
+
+
+def test_kuaishou_webhook_signature_uses_appendix_one_parameter_canonicalization():
+    import hashlib
+    import json
+    import app as app_module
+
+    payload = {"z": "last", "access_token": "ignored", "empty": "", "a": 7, "sign": "ignored"}
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    expected = hashlib.md5(b"a=7&z=lastsecret").hexdigest()
+    assert app_module._kuaishou_webhook_signature(raw, "secret") == expected
 
 def test_kuaishou_live_comment_webhook_rejects_bad_signature(monkeypatch):
     monkeypatch.setenv("KUAISHOU_WEBHOOK_SECRET", "test-secret")
