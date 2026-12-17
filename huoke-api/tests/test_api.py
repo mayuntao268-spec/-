@@ -347,3 +347,73 @@ def test_kuaishou_live_comment_webhook_rejects_bad_signature(monkeypatch):
         headers={"kwaisign":"invalid"},
     )
     assert response.status_code == 401
+
+
+def test_douyin_comment_page_api_error_is_not_silently_returned(monkeypatch):
+    import app as app_module
+    app_module.save_token(
+        "douyin",
+        {"access_token":"user-token","expires_in":3600,
+         "scope":["video.search","video.search.comment"],"open_id":"open-error"},
+    )
+    async def fake_app_token():
+        return "app-token"
+    monkeypatch.setattr(app_module, "_douyin_app_token", fake_app_token)
+
+    class FakeResponse:
+        status_code = 200
+        def __init__(self, payload): self.payload = payload
+        def json(self): return self.payload
+
+    class FakeAsyncClient:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def get(self, url, params=None, headers=None):
+            if url.endswith("/video/search/"):
+                return FakeResponse({"data":{"error_code":0,"cursor":1,"has_more":False,
+                    "list":[{"sec_item_id":"sec-error","title":"金条"}]}})
+            return FakeResponse({"data":{"error_code":1001,"description":"permission denied"}})
+
+    monkeypatch.setattr(app_module.httpx, "AsyncClient", lambda **kwargs: FakeAsyncClient())
+    response = client.get(
+        "/api/douyin/keyword-comments?keyword=金条&video_pages=1&comment_pages=2",
+        headers=AUTH,
+    )
+    assert response.status_code == 502
+    assert "评论分页读取失败" in response.text
+
+
+def test_douyin_comment_pagination_rejects_stalled_cursor(monkeypatch):
+    import time
+    import app as app_module
+    app_module.save_token(
+        "douyin",
+        {"access_token":"user-token","expires_in":3600,
+         "scope":["video.search","video.search.comment"],"open_id":"open-stall"},
+    )
+    async def fake_app_token(): return "app-token"
+    monkeypatch.setattr(app_module, "_douyin_app_token", fake_app_token)
+    now = int(time.time())
+
+    class FakeResponse:
+        status_code = 200
+        def __init__(self, payload): self.payload = payload
+        def json(self): return self.payload
+
+    class FakeAsyncClient:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def get(self, url, params=None, headers=None):
+            if url.endswith("/video/search/"):
+                return FakeResponse({"data":{"error_code":0,"cursor":1,"has_more":False,
+                    "list":[{"sec_item_id":"sec-stall","title":"金条"}]}})
+            return FakeResponse({"data":{"error_code":0,"cursor":0,"has_more":True,
+                "list":[{"comment_id":"c-stall","content":"我要买金条","create_time":now}]}})
+
+    monkeypatch.setattr(app_module.httpx, "AsyncClient", lambda **kwargs: FakeAsyncClient())
+    response = client.get(
+        "/api/douyin/keyword-comments?keyword=金条&video_pages=1&comment_pages=2",
+        headers=AUTH,
+    )
+    assert response.status_code == 502
+    assert "游标未前进" in response.text
