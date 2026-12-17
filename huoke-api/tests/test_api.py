@@ -298,6 +298,45 @@ def test_douyin_keyword_search_reads_multiple_comment_pages(monkeypatch):
     assert {x["comment_id"] for x in body["comments"]} == {"page-1", "page-2"}
 
 
+
+def test_social_zoho_sync_uses_configured_external_id_upsert(monkeypatch):
+    import app as app_module
+    from social_models import SocialLead
+
+    monkeypatch.setenv("ZOHO_SOCIAL_EXTERNAL_ID_FIELD", "Huoke_Source_ID")
+    app_module.save_token("zoho", {"access_token":"zoho-test-token","expires_in":3600})
+    db = Session()
+    try:
+        lead = SocialLead(
+            platform="douyin", platform_content_id="comment-external-1",
+            content_text="我要买金条", intent_type="high_intent", intent_score=100,
+            intent_reason="明确表达购买意向", product_terms='["金条"]',
+        )
+        db.add(lead)
+        db.commit()
+        lead_id = lead.id
+    finally:
+        db.close()
+
+    calls = []
+    class FakeResponse:
+        status_code = 200
+        def json(self):
+            return {"data":[{"status":"success","details":{"id":"zoho-123"}}]}
+    class FakeAsyncClient:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def post(self, url, headers=None, json=None):
+            calls.append((url, json))
+            return FakeResponse()
+
+    monkeypatch.setattr(app_module.httpx, "AsyncClient", lambda **kwargs: FakeAsyncClient())
+    response = client.post(f"/api/social-leads/{lead_id}/sync-zoho", headers=AUTH)
+    assert response.status_code == 200
+    assert calls[0][0].endswith("/crm/v8/Leads/upsert")
+    assert calls[0][1]["data"][0]["Huoke_Source_ID"] == "douyin:comment-external-1"
+    assert calls[0][1]["duplicate_check_fields"] == ["Huoke_Source_ID"]
+
 def test_kuaishou_live_comment_webhook_accepts_signed_qualified_leads(monkeypatch):
     import hashlib
     import json
