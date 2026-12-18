@@ -729,3 +729,75 @@ async def search_douyin_keyword_comments(
         "comments": results,
         "note": "仅搜索平台审核通过的关键词及近一天公开视频；评论昵称/作品链接以官方接口实际返回字段为准。",
     }
+
+
+# --- Automatic social comment collection ---
+# The worker only polls platform APIs that are already implemented and authorized.
+# Kuaishou comments continue to arrive through its signed live-comment webhook;
+# no undocumented all-platform short-video search endpoint is fabricated.
+import asyncio as _asyncio
+import logging as _logging
+
+_collect_logger = _logging.getLogger("huoke.collector")
+_collect_task = None
+_collect_stop = None
+
+def _auto_collect_keywords():
+    raw = cfg("AUTO_COLLECT_KEYWORDS", "黄金求购,购买黄金,买金条,金条求购,白银求购,购买白银,买银条,银条求购")
+    return list(dict.fromkeys(x.strip() for x in raw.split(",") if x.strip()))[:20]
+
+async def _auto_collect_worker():
+    interval = max(300, int(cfg("AUTO_COLLECT_INTERVAL_SECONDS", "3600") or "3600"))
+    keywords = _auto_collect_keywords()
+    if not keywords:
+        _collect_logger.warning("自动采集未启动：没有配置关键词")
+        return
+    _collect_logger.info("抖音自动评论采集已启动；关键词数=%s；间隔=%s秒", len(keywords), interval)
+    while not _collect_stop.is_set():
+        if cfg("AUTO_COLLECT_ENABLED", "true").lower() not in ("0", "false", "no", "off"):
+            if SECRET and ENC_KEY and INBOUND:
+                for keyword in keywords:
+                    if _collect_stop.is_set():
+                        break
+                    try:
+                        result = await search_douyin_keyword_comments(
+                            keyword=keyword, cursor=0, count=10, within_seconds=3600,
+                            video_pages=2, comment_pages=2,
+                            authorization=f"Bearer {INBOUND}",
+                        )
+                        _collect_logger.info(
+                            "抖音扫描完成 keyword=%s videos=%s comments=%s stored=%s",
+                            keyword, result.get("checked_videos", 0),
+                            result.get("returned_comments", 0), result.get("stored_leads", 0),
+                        )
+                    except Exception as exc:
+                        # Never turn a failed platform request into a successful scan.
+                        _collect_logger.warning("抖音扫描失败 keyword=%s error=%s", keyword, str(exc)[:500])
+            else:
+                _collect_logger.warning("自动采集等待服务端密钥配置")
+        try:
+            await _asyncio.wait_for(_collect_stop.wait(), timeout=interval)
+        except _asyncio.TimeoutError:
+            pass
+
+@app.on_event("startup")
+async def start_auto_comment_collection():
+    global _collect_task, _collect_stop
+    if _collect_task and not _collect_task.done():
+        return
+    _collect_stop = _asyncio.Event()
+    _collect_task = _asyncio.create_task(_auto_collect_worker())
+
+@app.on_event("shutdown")
+async def stop_auto_comment_collection():
+    global _collect_task, _collect_stop
+    if _collect_stop:
+        _collect_stop.set()
+    if _collect_task:
+        _collect_task.cancel()
+        try:
+            await _collect_task
+        except _asyncio.CancelledError:
+            pass
+    _collect_task = None
+    _collect_stop = None
