@@ -511,3 +511,65 @@ def test_anydata_timestamp_parser_handles_utc():
     assert parsed is not None
     assert parsed.tzinfo is not None
     assert parsed.isoformat() == "2026-12-18T07:00:00+00:00"
+
+
+
+def test_public_search_saves_only_recent_high_intent_and_reports_cache(monkeypatch):
+    from datetime import datetime, timezone
+    import app as app_module
+
+    monkeypatch.setenv("ANYDATA_API_KEY", "ad-test-key")
+    published = datetime.now(timezone.utc).isoformat()
+
+    class FakeResponse:
+        status_code = 200
+        def __init__(self, payload):
+            self.payload = payload
+        def json(self):
+            return self.payload
+
+    class FakeAsyncClient:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def get(self, url, params=None, headers=None):
+            assert headers["Authorization"] == "Bearer ad-test-key"
+            if url.endswith("/douyin/videos/search"):
+                assert params["query"] == "金条"
+                return FakeResponse({
+                    "code": "ok",
+                    "data": {"items": [{
+                        "id": "video-1", "url": "https://www.douyin.com/video/video-1",
+                        "title": "金条购买", "text": "金条购买",
+                    }]},
+                    "page": {"has_more": False, "next_cursor": None},
+                    "meta": {"billing": {"amount": "0.02"}, "cached": False,
+                             "fetched_at": published},
+                })
+            assert url.endswith("/douyin/videos/comments/list")
+            assert params["id"] == "video-1"
+            return FakeResponse({
+                "code": "ok",
+                "data": {"items": [{
+                    "id": "comment-1", "text": "我要买100克金条",
+                    "published_at": published,
+                    "author": {"id": "buyer-1", "name": "买家"},
+                }]},
+                "page": {"has_more": False, "next_cursor": None},
+                "meta": {"billing": {"amount": "0.002"}, "cached": True,
+                         "fetched_at": published},
+            })
+
+    monkeypatch.setattr(app_module.httpx, "AsyncClient", lambda **kwargs: FakeAsyncClient())
+    response = client.get(
+        "/api/public-search/buyer-comments?platform=douyin&keyword=金条",
+        headers=AUTH,
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["qualified_leads"] == 1
+    assert data["comments"][0]["comment_id"] == "comment-1"
+    assert data["provider_cost_usd"] == "0.022000"
+    assert data["provider_cached_calls"] == 1
+    assert data["provider_fetched_at_latest"] == published
