@@ -801,3 +801,58 @@ async def stop_auto_comment_collection():
             pass
     _collect_task = None
     _collect_stop = None
+
+
+# --- Mobile app collection controls ---
+class CollectRequest(BaseModel):
+    keywords: list[str] = Field(default_factory=list, max_length=20)
+
+def _check_inbound(authorization):
+    secret_ready()
+    if authorization != f"Bearer {INBOUND}":
+        raise HTTPException(401, "Unauthorized")
+
+@app.post("/api/collect/douyin")
+async def collect_douyin_now(item: CollectRequest, authorization: str | None = Header(default=None)):
+    """Run a real, bounded Douyin keyword -> video -> comment scan on demand."""
+    _check_inbound(authorization)
+    token = get_token("douyin")
+    _require_scope(token, "video.search")
+    keywords = list(dict.fromkeys(x.strip() for x in item.keywords if x and x.strip()))[:20]
+    if not keywords:
+        keywords = _auto_collect_keywords()
+    reports = []
+    for keyword in keywords:
+        result = await search_douyin_keyword_comments(
+            keyword=keyword, cursor=0, count=10, within_seconds=86400,
+            video_pages=2, comment_pages=2, authorization=f"Bearer {INBOUND}",
+        )
+        reports.append({
+            "keyword": keyword,
+            "videos": result.get("checked_videos", 0),
+            "comments": result.get("returned_comments", 0),
+            "stored": result.get("stored_leads", 0),
+        })
+    return {
+        "ok": True, "platform": "douyin", "keywords_scanned": len(reports),
+        "videos_checked": sum(x["videos"] for x in reports),
+        "comments_matched": sum(x["comments"] for x in reports),
+        "leads_saved": sum(x["stored"] for x in reports),
+        "details": reports,
+    }
+
+@app.post("/api/collect/kuaishou")
+async def test_kuaishou_collection(authorization: str | None = Header(default=None)):
+    """Report actual Kuaishou account state and the currently wired comment ingestion path."""
+    _check_inbound(authorization)
+    token = get_token("kuaishou")
+    scopes = [x.strip() for x in (token.scopes or "").split(",") if x.strip()]
+    return {
+        "ok": False,
+        "platform": "kuaishou",
+        "authorized": True,
+        "scopes": scopes,
+        "message": "快手账号授权已保存；当前接通的是签名直播评论接收入口。官方普通 OAuth 接口未提供全站关键词视频搜索及他人短视频评论列表接口，因此不能把账号登录伪装成全站评论采集。",
+        "comment_ingest": "/webhooks/kuaishou/live-comments",
+        "next_test": "需要先收到快手真实直播评论推送，系统才会筛选并保存买家评论。",
+    }
