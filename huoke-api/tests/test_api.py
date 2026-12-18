@@ -534,3 +534,30 @@ def test_oauth_missing_code_returns_to_android_without_saving_token():
         assert db.query(Token).filter_by(platform="zoho").count() == before
     finally:
         db.close()
+
+
+
+def test_oauth_token_exchange_failure_returns_to_android(monkeypatch):
+    import app as app_module
+
+    monkeypatch.setenv("DOUYIN_CLIENT_KEY", "test-client")
+    monkeypatch.setenv("DOUYIN_CLIENT_SECRET", "test-secret")
+    state = app_module.state_for("douyin")
+
+    class FakeResponse:
+        def json(self):
+            return {"data": {"error_code": 1001, "description": "denied"}}
+
+    class FakeAsyncClient:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def post(self, *args, **kwargs): return FakeResponse()
+
+    monkeypatch.setattr(app_module.httpx, "AsyncClient", lambda **kwargs: FakeAsyncClient())
+    response = client.get(
+        "/oauth/douyin/callback",
+        params={"code": "provider-code", "state": state},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert response.headers["location"] == "huoke://oauth?platform=douyin&status=error"
