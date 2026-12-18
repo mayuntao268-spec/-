@@ -467,3 +467,27 @@ def test_douyin_comment_pagination_rejects_stalled_cursor(monkeypatch):
     )
     assert response.status_code == 502
     assert "游标未前进" in response.text
+
+
+def test_public_search_requires_internal_auth():
+    response = client.get("/api/public-search/buyer-comments?platform=douyin&keyword=金条")
+    assert response.status_code == 401
+
+
+def test_public_search_requires_provider_key(monkeypatch):
+    import app as app_module
+    monkeypatch.setattr(app_module, "cfg", lambda name, default="": "" if name == "ANYDATA_API_KEY" else default)
+    response = client.get(
+        "/api/public-search/buyer-comments?platform=kuaishou&keyword=银条",
+        headers=AUTH,
+    )
+    assert response.status_code == 503
+    assert "ANYDATA_API_KEY" in response.text
+
+
+def test_anydata_timestamp_parser_handles_utc():
+    import app as app_module
+    parsed = app_module._anydata_time("2026-12-18T07:00:00Z")
+    assert parsed is not None
+    assert parsed.tzinfo is not None
+    assert parsed.isoformat() == "2026-12-18T07:00:00+00:00"
