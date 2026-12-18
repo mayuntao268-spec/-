@@ -173,7 +173,7 @@ fun HuokeApp() {
                         Text("黄金 · 白银意向客户管理", fontSize = 11.sp, color = Muted)
                     }
                     Surface(color = Color(0xFFFFF4E5), shape = CircleShape) {
-                        Text("本地模式", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = Color(0xFF9A682A), fontSize = 11.sp)
+                        Text("待连接平台", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = Color(0xFF9A682A), fontSize = 11.sp)
                     }
                 }
             },
@@ -254,7 +254,7 @@ private fun HomeScreen(leads: List<Lead>, modifier: Modifier, onOpenLeads: () ->
             Column(Modifier.padding(18.dp)) {
                 Text("货客工作台", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("先建立客户管理与筛选流程，平台数据接入在下一阶段启用。", color = Color(0xFFD5DDE3), fontSize = 12.sp)
+                Text("客户管理已就绪。连接货客服务并完成平台授权后，才能开始搜索和筛选真实客户。", color = Color(0xFFD5DDE3), fontSize = 12.sp)
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onOpenLeads, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)) { Text("查看客户") }
@@ -422,10 +422,10 @@ private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, mod
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        PageTitle("采集任务", "登录账号后，直接测试搜索和评论采集")
+        PageTitle("采集任务", "连接服务并授权账号后，搜索黄金、白银求购评论")
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
             Column(Modifier.padding(15.dp)) {
-                Text("账号与采集测试", fontWeight = FontWeight.Bold, color = Ink)
+                Text("平台账号与客户搜索", fontWeight = FontWeight.Bold, color = Ink)
                 Spacer(Modifier.height(8.dp))
                 Text("抖音：$douyinStatus    快手：$kuaishouStatus", color = Muted, fontSize = 12.sp)
                 Text(syncMessage, color = Ink, fontSize = 12.sp)
@@ -456,8 +456,8 @@ private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, mod
                 Text(apiBaseUrl.ifBlank { "尚未配置货客接口服务" }, color = Muted, fontSize = 11.sp)
             }
         }
-        PlatformConnectCard("抖音", "先登录账号，再点测试采集", douyinStatus, { authorize("douyin") }, { collect("douyin") }, busy)
-        PlatformConnectCard("快手", "先登录账号，再点测试采集", kuaishouStatus, { authorize("kuaishou") }, { collect("kuaishou") }, busy)
+        PlatformConnectCard("抖音", "授权后搜索相关视频及评论", douyinStatus, { authorize("douyin") }, { collect("douyin") }, busy)
+        PlatformConnectCard("快手", "授权后检查可用评论采集通道", kuaishouStatus, { authorize("kuaishou") }, { collect("kuaishou") }, busy)
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -510,7 +510,7 @@ private fun PlatformConnectCard(name: String, detail: String, status: String, on
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = !busy, onClick = onAuthorize) { Text("登录账号") }
-                Button(enabled = !busy && status == "已登录", onClick = onCollect, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Gold)) { Text("测试采集") }
+                Button(enabled = !busy && status == "已登录", onClick = onCollect, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Gold)) { Text("搜索客户") }
             }
         }
     }
