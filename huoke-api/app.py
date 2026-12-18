@@ -145,11 +145,31 @@ async def oauth_start(platform:str):
     else: raise HTTPException(404,"未知平台")
     return RedirectResponse(url)
 
+def oauth_app_redirect(platform: str, status: str):
+    # Only fixed, supported platform names and status values enter the app deep link.
+    if platform not in ("douyin", "kuaishou", "zoho"):
+        platform = "unknown"
+    if status not in ("success", "error"):
+        status = "error"
+    return RedirectResponse(
+        "huoke://oauth?" + urlencode({"platform": platform, "status": status}),
+        status_code=302,
+    )
+
 @app.get("/oauth/{platform}/callback")
 async def oauth_callback(platform:str,code:str="",state:str="",error:str="",accounts_server:str=Query(default="",alias="accounts-server"),location:str=""):
-    if error: raise HTTPException(400,"用户拒绝授权: "+error)
-    verify_state(state,platform)
-    if not code: raise HTTPException(400,"授权回调缺少 code")
+    if platform not in ("douyin", "kuaishou", "zoho"):
+        raise HTTPException(404, "未知平台")
+    # Provider denial, missing code, or invalid/expired state must return the
+    # user to the Android app without persisting any credential.
+    if error:
+        return oauth_app_redirect(platform, "error")
+    try:
+        verify_state(state,platform)
+    except HTTPException:
+        return oauth_app_redirect(platform, "error")
+    if not code:
+        return oauth_app_redirect(platform, "error")
     async with httpx.AsyncClient(timeout=25) as c:
         if platform=="douyin":
             data={"client_key":cfg("DOUYIN_CLIENT_KEY"),"client_secret":cfg("DOUYIN_CLIENT_SECRET"),"code":code,"grant_type":"authorization_code"}
@@ -172,7 +192,7 @@ async def oauth_callback(platform:str,code:str="",state:str="",error:str="",acco
         else: raise HTTPException(404,"未知平台")
     save_token(platform,payload,accounts_server if platform=="zoho" else "")
     # Return to Android only after OAuth state validation and token persistence succeed.
-    return RedirectResponse("huoke://oauth?platform="+platform+"&status=success", status_code=302)
+    return oauth_app_redirect(platform, "success")
 
 @app.post("/oauth/{platform}/refresh")
 async def oauth_refresh(platform:str):
