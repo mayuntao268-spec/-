@@ -170,27 +170,31 @@ async def oauth_callback(platform:str,code:str="",state:str="",error:str="",acco
         return oauth_app_redirect(platform, "error")
     if not code:
         return oauth_app_redirect(platform, "error")
-    async with httpx.AsyncClient(timeout=25) as c:
-        if platform=="douyin":
-            data={"client_key":cfg("DOUYIN_CLIENT_KEY"),"client_secret":cfg("DOUYIN_CLIENT_SECRET"),"code":code,"grant_type":"authorization_code"}
-            r=await c.post("https://open.douyin.com/oauth/access_token/",data=data)
-            payload=r.json()
-            if payload.get("data",{}).get("access_token"): payload=payload["data"]
-            if payload.get("error_code",0) not in (0,"0",None): raise HTTPException(502,"抖音授权失败: "+str(payload))
-        elif platform=="kuaishou":
-            params={"app_id":cfg("KUAISHOU_APP_ID"),"app_secret":cfg("KUAISHOU_APP_SECRET"),"code":code,"grant_type":"authorization_code"}
-            r=await c.get("https://open.kuaishou.com/oauth2/access_token",params=params)
-            payload=r.json()
-            if payload.get("result")!=1: raise HTTPException(502,"快手授权失败: "+str(payload))
-        elif platform=="zoho":
-            accounts=(accounts_server or cfg("ZOHO_ACCOUNTS_URL","https://accounts.zoho.com")).rstrip("/")
-            data={"grant_type":"authorization_code","client_id":cfg("ZOHO_CLIENT_ID"),"client_secret":cfg("ZOHO_CLIENT_SECRET"),"redirect_uri":APP_BASE_URL+"/oauth/zoho/callback","code":code}
-            r=await c.post(accounts+"/oauth/v2/token",data=data)
-            payload=r.json()
-            if "access_token" not in payload: raise HTTPException(502,"Zoho 授权失败: "+str(payload))
-            if payload.get("api_domain"): payload["api_domain"]=payload["api_domain"].rstrip("/")
-        else: raise HTTPException(404,"未知平台")
-    save_token(platform,payload,accounts_server if platform=="zoho" else "")
+    try:
+        async with httpx.AsyncClient(timeout=25) as c:
+            if platform=="douyin":
+                data={"client_key":cfg("DOUYIN_CLIENT_KEY"),"client_secret":cfg("DOUYIN_CLIENT_SECRET"),"code":code,"grant_type":"authorization_code"}
+                r=await c.post("https://open.douyin.com/oauth/access_token/",data=data)
+                payload=r.json()
+                if payload.get("data",{}).get("access_token"): payload=payload["data"]
+                if payload.get("error_code",0) not in (0,"0",None): raise HTTPException(502,"抖音授权失败")
+            elif platform=="kuaishou":
+                params={"app_id":cfg("KUAISHOU_APP_ID"),"app_secret":cfg("KUAISHOU_APP_SECRET"),"code":code,"grant_type":"authorization_code"}
+                r=await c.get("https://open.kuaishou.com/oauth2/access_token",params=params)
+                payload=r.json()
+                if payload.get("result")!=1: raise HTTPException(502,"快手授权失败")
+            elif platform=="zoho":
+                accounts=(accounts_server or cfg("ZOHO_ACCOUNTS_URL","https://accounts.zoho.com")).rstrip("/")
+                data={"grant_type":"authorization_code","client_id":cfg("ZOHO_CLIENT_ID"),"client_secret":cfg("ZOHO_CLIENT_SECRET"),"redirect_uri":APP_BASE_URL+"/oauth/zoho/callback","code":code}
+                r=await c.post(accounts+"/oauth/v2/token",data=data)
+                payload=r.json()
+                if "access_token" not in payload: raise HTTPException(502,"Zoho 授权失败")
+                if payload.get("api_domain"): payload["api_domain"]=payload["api_domain"].rstrip("/")
+            save_token(platform,payload,accounts_server if platform=="zoho" else "")
+    except Exception:
+        # Never leave the user stranded on a provider error page; do not expose
+        # provider payloads or secrets in the browser redirect.
+        return oauth_app_redirect(platform, "error")
     # Return to Android only after OAuth state validation and token persistence succeed.
     return oauth_app_redirect(platform, "success")
 
