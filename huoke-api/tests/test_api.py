@@ -492,3 +492,40 @@ def test_douyin_comment_pagination_rejects_stalled_cursor(monkeypatch):
 def test_third_party_public_search_adapter_is_not_exposed():
     response = client.get("/api/public-search/buyer-comments?platform=douyin&keyword=金条", headers=AUTH)
     assert response.status_code == 404
+
+
+def test_oauth_denial_returns_to_android_without_saving_token():
+    response = client.get(
+        "/oauth/douyin/callback",
+        params={"error": "access_denied", "state": "irrelevant"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert response.headers["location"] == "huoke://oauth?platform=douyin&status=error"
+
+
+def test_oauth_invalid_state_returns_to_android_without_saving_token():
+    response = client.get(
+        "/oauth/kuaishou/callback",
+        params={"code": "fake-code", "state": "invalid"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert response.headers["location"] == "huoke://oauth?platform=kuaishou&status=error"
+
+
+def test_oauth_missing_code_returns_to_android_without_saving_token():
+    from app import Session as _Session
+    response = client.get(
+        "/oauth/zoho/callback",
+        params={"state": "missing-code"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert response.headers["location"] == "huoke://oauth?platform=zoho&status=error"
+    db = _Session()
+    try:
+        from app import Token
+        assert db.query(Token).filter_by(platform="zoho").count() == 0
+    finally:
+        db.close()
