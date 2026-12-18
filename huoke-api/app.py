@@ -786,8 +786,25 @@ async def search_public_buyer_comments(
     comment_path = "douyin/videos/comments/list" if platform == "douyin" else "kuaishou/videos/comments/list"
     now = _dt.now(_tz.utc)
     cutoff = now - _td(seconds=within_seconds)
-    videos, cursor, total_cost = [], None, 0.0
+    videos, cursor = [], None
+    from decimal import Decimal, InvalidOperation
+    total_cost = Decimal("0")
     search_calls = 0
+    cached_calls = 0
+    provider_fetched_at = []
+
+    def record_provider_meta(body):
+        nonlocal total_cost, cached_calls
+        meta = body.get("meta") or {}
+        billing = meta.get("billing") or {}
+        try:
+            total_cost += Decimal(str(billing.get("amount") or "0"))
+        except InvalidOperation:
+            pass
+        if meta.get("cached") is True:
+            cached_calls += 1
+        if meta.get("fetched_at"):
+            provider_fetched_at.append(meta["fetched_at"])
 
     for _ in range(video_pages):
         params = {"query": keyword, "sort": "latest", "view": "compact"}
@@ -797,7 +814,7 @@ async def search_public_buyer_comments(
             params["published_within"] = "day"
         body = await _anydata_get(search_path, params)
         search_calls += 1
-        total_cost += float((body.get("meta", {}).get("billing", {}) or {}).get("amount") or 0)
+        record_provider_meta(body)
         videos.extend(body.get("data", {}).get("items", []) or [])
         page = body.get("page", {}) or {}
         cursor = page.get("next_cursor")
@@ -822,7 +839,7 @@ async def search_public_buyer_comments(
                 if comment_cursor:
                     params["cursor"] = comment_cursor
                 body = await _anydata_get(comment_path, params)
-                total_cost += float((body.get("meta", {}).get("billing", {}) or {}).get("amount") or 0)
+                record_provider_meta(body)
                 rows = body.get("data", {}).get("items", []) or []
                 checked_comments += len(rows)
                 for comment in rows:
@@ -884,7 +901,13 @@ async def search_public_buyer_comments(
         "within_seconds": within_seconds, "checked_videos": len(videos),
         "checked_comments": checked_comments, "qualified_leads": len(accepted),
         "discarded_non_buyers": discarded, "search_calls": search_calls,
-        "provider_cost_usd": round(total_cost, 6),
+        "provider_cost_usd": str(total_cost.quantize(Decimal("0.000001"))),
+        "provider_cached_calls": cached_calls,
+        "provider_fetched_at_latest": max(provider_fetched_at) if provider_fetched_at else None,
         "comments": accepted,
-        "coverage_note": "按供应商返回的公开视频和评论分页扫描；不是全站无遗漏，也不保证每条一小时内评论都能被平台排序返回。",
+        "coverage_note": (
+            "抖音评论按平台热度排序，不能按最新排序；快手评论首屏含精选评论、后续页偏新。"
+            "供应商列表首屏可能缓存最多30分钟；本结果按评论发布时间过滤一小时，但不保证覆盖全部一小时内评论。"
+            "只扫描本次关键词搜索返回的有限作品和评论页，不是全站无遗漏。"
+        ),
     }
