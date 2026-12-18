@@ -3,6 +3,7 @@ package cn.huoke.app
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -130,7 +131,17 @@ fun HuokeApp() {
         }
     }
     if (showAdd) AddLeadDialog(onDismiss = { showAdd = false }) { lead ->
-        leads.add(0, lead); saveLeads(context, leads); showAdd = false
+        val duplicate = leads.any { saved ->
+            saved.platform == lead.platform &&
+                ((lead.link.isNotBlank() && saved.link == lead.link) || saved.content.trim() == lead.content.trim())
+        }
+        if (duplicate) {
+            Toast.makeText(context, "重复线索已跳过", Toast.LENGTH_SHORT).show()
+        } else {
+            leads.add(0, lead)
+            saveLeads(context, leads)
+        }
+        showAdd = false
     }
     selected?.let { lead ->
         LeadDetailDialog(lead, { selected = null }) { status ->
