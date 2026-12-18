@@ -2,6 +2,7 @@ package cn.huoke.app
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -269,12 +270,42 @@ private fun LeadRow(lead: Lead, modifier: Modifier = Modifier, onClick: () -> Un
 
 @Composable
 private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, modifier: Modifier) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("huoke_local", Context.MODE_PRIVATE) }
+    var apiBaseUrl by remember { mutableStateOf(prefs.getString("api_base_url", "") ?: "") }
     var editing by remember { mutableStateOf(false) }
+    var editingServer by remember { mutableStateOf(false) }
+    var serverDraft by remember { mutableStateOf(apiBaseUrl) }
     var draft by remember(keywords) { mutableStateOf(keywords) }
+
+    fun authorize(platform: String) {
+        val base = apiBaseUrl.trim().trimEnd('/')
+        if (base.isBlank()) {
+            serverDraft = apiBaseUrl
+            editingServer = true
+            return
+        }
+        try {
+            val url = "$base/oauth/$platform/start"
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(context, "无法打开授权页面，请检查服务地址", Toast.LENGTH_LONG).show()
+        }
+    }
+
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        PageTitle("采集任务", "管理关键词与平台接入状态")
-        PlatformCard("抖音", "关键词公开视频与评论", "待接入", "数据接口阶段启用")
-        PlatformCard("快手", "按平台实际开放能力接入", "待接入", "不显示虚构采集结果")
+        PageTitle("采集任务", "先连接平台账号，再按已获授权的数据范围采集")
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.padding(15.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("接口服务地址", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = Ink)
+                    TextButton(onClick = { serverDraft = apiBaseUrl; editingServer = true }) { Text(if (apiBaseUrl.isBlank()) "设置" else "修改") }
+                }
+                Text(apiBaseUrl.ifBlank { "尚未配置货客接口服务" }, color = Muted, fontSize = 11.sp)
+            }
+        }
+        PlatformConnectCard("抖音", "授权后读取平台实际开放的作品/评论数据", { authorize("douyin") })
+        PlatformConnectCard("快手", "授权后启用平台实际开放的事件或线索数据", { authorize("kuaishou") })
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -283,17 +314,49 @@ private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, mod
                 }
                 Text(keywords.split(",").filter { it.isNotBlank() }.joinToString("  ·  "), color = Muted, fontSize = 12.sp, lineHeight = 21.sp)
                 Spacer(Modifier.height(10.dp))
-                Text("筛选范围：黄金 / 白银；买入 / 卖出；高意向 / 中意向。新闻、行情闲聊及无明确交易意图的内容不进入客户列表。", color = Ink, fontSize = 11.sp, lineHeight = 18.sp)
+                Text("只保留明确购买、求购、询价或议价的黄金/白银客户；出售、回收、行情闲聊及无关内容排除。", color = Ink, fontSize = 11.sp, lineHeight = 18.sp)
             }
         }
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8EC)), shape = RoundedCornerShape(14.dp)) {
-            Text("当前为软件基础版本。平台连接完成并通过真实数据测试后，采集任务才会启用；这里不会用演示数据冒充真实客户。", Modifier.padding(15.dp), color = Color(0xFF805A2D), fontSize = 12.sp, lineHeight = 19.sp)
+            Text("说明：点击授权会打开平台官方授权页面。账号登录成功不代表已获得评论读取权限；真实采集还取决于接口服务配置及平台实际授予的权限。", Modifier.padding(15.dp), color = Color(0xFF805A2D), fontSize = 12.sp, lineHeight = 19.sp)
         }
     }
     if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("编辑关键词") },
         text = { OutlinedTextField(draft, { draft = it }, label = { Text("用英文逗号分隔") }, minLines = 4) },
         confirmButton = { TextButton(onClick = { onKeywords(draft); editing = false }) { Text("保存") } },
         dismissButton = { TextButton(onClick = { editing = false }) { Text("取消") } })
+    if (editingServer) AlertDialog(onDismissRequest = { editingServer = false }, title = { Text("设置货客接口地址") },
+        text = { OutlinedTextField(serverDraft, { serverDraft = it }, label = { Text("https://你的服务域名") }, singleLine = true) },
+        confirmButton = { TextButton(onClick = {
+            val value = serverDraft.trim().trimEnd('/')
+            if (value.startsWith("https://")) {
+                apiBaseUrl = value
+                prefs.edit().putString("api_base_url", value).apply()
+                editingServer = false
+            } else {
+                Toast.makeText(context, "请输入有效的 HTTPS 服务地址", Toast.LENGTH_SHORT).show()
+            }
+        }) { Text("保存") } },
+        dismissButton = { TextButton(onClick = { editingServer = false }) { Text("取消") } })
+}
+
+@Composable
+private fun PlatformConnectCard(name: String, detail: String, onAuthorize: () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
+        Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).background(Color(0xFFF0F2F5), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Text(if (name == "抖音") "抖" else "快", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, color = Ink, fontWeight = FontWeight.Bold)
+                Text(detail, color = Muted, fontSize = 11.sp)
+            }
+            Button(onClick = onAuthorize, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Gold)) {
+                Text("开始授权", fontSize = 11.sp)
+            }
+        }
+    }
 }
 
 @Composable
