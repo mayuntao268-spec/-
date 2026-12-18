@@ -32,6 +32,11 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF172B3A)
 private val Gold = Color(0xFFC28B42)
@@ -71,6 +76,35 @@ private fun saveLeads(context: Context, leads: List<Lead>) {
         put("status", l.status); put("createdAt", l.createdAt)
     }) }
     context.getSharedPreferences("huoke_local", Context.MODE_PRIVATE).edit().putString("leads", array.toString()).apply()
+}
+
+
+private suspend fun fetchServerLeads(baseUrl: String, apiKey: String): List<Lead> = withContext(Dispatchers.IO) {
+    val connection = URL(baseUrl.trimEnd('/') + "/api/social-leads").openConnection() as HttpURLConnection
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 12000
+        connection.readTimeout = 20000
+        connection.setRequestProperty("Authorization", "Bearer $apiKey")
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        if (code !in 200..299) throw IllegalStateException("接口返回 $code：" + body.take(180))
+        val array = JSONArray(body)
+        (0 until array.length()).mapNotNull { i ->
+            val o = array.optJSONObject(i) ?: return@mapNotNull null
+            val content = o.optString("content_text")
+            if (content.isBlank()) return@mapNotNull null
+            val terms = o.optJSONArray("product_terms")
+            val termText = if (terms == null) "" else (0 until terms.length()).joinToString(" ") { terms.optString(it) }
+            val product = if (termText.contains("白银") || termText.contains("银条") || content.contains("白银") || content.contains("银条")) "白银" else "黄金"
+            val platform = if (o.optString("platform") == "kuaishou") "快手" else "抖音"
+            val score = o.optInt("intent_score", 0)
+            Lead("server-" + o.optString("id"), platform, product, "买入",
+                if (score >= 95) "高意向" else "中意向", o.optString("author_nickname"),
+                content, o.optString("post_url"), o.optString("status", "待跟进"), System.currentTimeMillis())
+        }
+    } finally { connection.disconnect() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,7 +160,14 @@ fun HuokeApp() {
                 0 -> HomeScreen(leads, Modifier.padding(padding), { tab = 1 }, { showAdd = true })
                 1 -> LeadsScreen(leads, query, { query = it }, directionFilter, { directionFilter = it },
                     productFilter, { productFilter = it }, levelFilter, { levelFilter = it }, Modifier.padding(padding)) { selected = it }
-                2 -> CollectionScreen(keywords, { keywords = it; context.getSharedPreferences("huoke_local", 0).edit().putString("keywords", it).apply() }, Modifier.padding(padding))
+                2 -> CollectionScreen(keywords, { keywords = it; context.getSharedPreferences("huoke_local", 0).edit().putString("keywords", it).apply() }, Modifier.padding(padding)) { incoming ->
+                    val known = leads.map { it.id }.toSet()
+                    val fresh = incoming.filter { it.id !in known }
+                    if (fresh.isNotEmpty()) {
+                        leads.addAll(0, fresh)
+                        saveLeads(context, leads)
+                    }
+                }
                 else -> SettingsScreen(leads, Modifier.padding(padding))
             }
         }
@@ -269,13 +310,18 @@ private fun LeadRow(lead: Lead, modifier: Modifier = Modifier, onClick: () -> Un
 }
 
 @Composable
-private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, modifier: Modifier) {
+private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, modifier: Modifier, onServerLeads: (List<Lead>) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("huoke_local", Context.MODE_PRIVATE) }
     var apiBaseUrl by remember { mutableStateOf(prefs.getString("api_base_url", "") ?: "") }
     var editing by remember { mutableStateOf(false) }
     var editingServer by remember { mutableStateOf(false) }
     var serverDraft by remember { mutableStateOf(apiBaseUrl) }
+    var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
+    var apiKeyDraft by remember { mutableStateOf(apiKey) }
+    var syncing by remember { mutableStateOf(false) }
+    var syncMessage by remember { mutableStateOf("尚未同步") }
+    val scope = rememberCoroutineScope()
     var draft by remember(keywords) { mutableStateOf(keywords) }
 
     fun authorize(platform: String) {
@@ -294,12 +340,36 @@ private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, mod
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        PageTitle("采集任务", "先连接平台账号，再按已获授权的数据范围采集")
+        PageTitle("采集任务", "读取服务端已筛选的黄金白银客户线索")
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.padding(15.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("客户线索同步", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = Ink)
+                    Button(enabled = !syncing && apiBaseUrl.isNotBlank() && apiKey.isNotBlank(), onClick = {
+                        syncing = true
+                        syncMessage = "正在读取服务端客户…"
+                        scope.launch {
+                            try {
+                                val result = fetchServerLeads(apiBaseUrl, apiKey)
+                                onServerLeads(result)
+                                syncMessage = "同步完成：服务端返回 ${result.size} 条合格线索"
+                            } catch (e: Exception) {
+                                syncMessage = "同步失败：" + (e.message ?: "连接错误").take(100)
+                            } finally { syncing = false }
+                        }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Gold)) {
+                        Text(if (syncing) "读取中" else "刷新客户")
+                    }
+                }
+                Text(syncMessage, color = Muted, fontSize = 11.sp)
+                if (syncing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        }
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
             Column(Modifier.padding(15.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("接口服务地址", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = Ink)
-                    TextButton(onClick = { serverDraft = apiBaseUrl; editingServer = true }) { Text(if (apiBaseUrl.isBlank()) "设置" else "修改") }
+                    TextButton(onClick = { serverDraft = apiBaseUrl; apiKeyDraft = apiKey; editingServer = true }) { Text(if (apiBaseUrl.isBlank()) "设置" else "修改") }
                 }
                 Text(apiBaseUrl.ifBlank { "尚未配置货客接口服务" }, color = Muted, fontSize = 11.sp)
             }
@@ -325,13 +395,21 @@ private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, mod
         text = { OutlinedTextField(draft, { draft = it }, label = { Text("用英文逗号分隔") }, minLines = 4) },
         confirmButton = { TextButton(onClick = { onKeywords(draft); editing = false }) { Text("保存") } },
         dismissButton = { TextButton(onClick = { editing = false }) { Text("取消") } })
-    if (editingServer) AlertDialog(onDismissRequest = { editingServer = false }, title = { Text("设置货客接口地址") },
-        text = { OutlinedTextField(serverDraft, { serverDraft = it }, label = { Text("https://你的服务域名") }, singleLine = true) },
+    if (editingServer) AlertDialog(onDismissRequest = { editingServer = false }, title = { Text("设置货客接口连接") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(serverDraft, { serverDraft = it }, label = { Text("HTTPS 服务地址") }, singleLine = true)
+            OutlinedTextField(apiKeyDraft, { apiKeyDraft = it }, label = { Text("服务端 API 密钥") }, singleLine = true)
+        } },
         confirmButton = { TextButton(onClick = {
             val value = serverDraft.trim().trimEnd('/')
             if (value.startsWith("https://")) {
                 apiBaseUrl = value
-                prefs.edit().putString("api_base_url", value).apply()
+                if (apiKeyDraft.isBlank()) {
+                    Toast.makeText(context, "请输入服务端 API 密钥", Toast.LENGTH_SHORT).show()
+                    return@TextButton
+                }
+                apiKey = apiKeyDraft.trim()
+                prefs.edit().putString("api_base_url", value).putString("api_key", apiKey).apply()
                 editingServer = false
             } else {
                 Toast.makeText(context, "请输入有效的 HTTPS 服务地址", Toast.LENGTH_SHORT).show()
