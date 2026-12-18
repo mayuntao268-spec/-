@@ -1,0 +1,401 @@
+package cn.huoke.app
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val Ink = Color(0xFF172B3A)
+private val Gold = Color(0xFFC28B42)
+private val Canvas = Color(0xFFF4F6F8)
+private val Muted = Color(0xFF7B8792)
+private val Green = Color(0xFF2D806B)
+
+data class Lead(
+    val id: String, val platform: String, val product: String, val direction: String,
+    val level: String, val nickname: String, val content: String, val link: String,
+    val status: String, val createdAt: Long
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { HuokeApp() }
+    }
+}
+
+private fun loadLeads(context: Context): List<Lead> = try {
+    val raw = context.getSharedPreferences("huoke_local", Context.MODE_PRIVATE).getString("leads", "[]") ?: "[]"
+    val array = JSONArray(raw)
+    (0 until array.length()).map { i ->
+        val o = array.getJSONObject(i)
+        Lead(o.optString("id"), o.optString("platform"), o.optString("product"), o.optString("direction"),
+            o.optString("level"), o.optString("nickname"), o.optString("content"), o.optString("link"),
+            o.optString("status", "待跟进"), o.optLong("createdAt"))
+    }
+} catch (_: Exception) { emptyList() }
+
+private fun saveLeads(context: Context, leads: List<Lead>) {
+    val array = JSONArray()
+    leads.forEach { l -> array.put(JSONObject().apply {
+        put("id", l.id); put("platform", l.platform); put("product", l.product); put("direction", l.direction)
+        put("level", l.level); put("nickname", l.nickname); put("content", l.content); put("link", l.link)
+        put("status", l.status); put("createdAt", l.createdAt)
+    }) }
+    context.getSharedPreferences("huoke_local", Context.MODE_PRIVATE).edit().putString("leads", array.toString()).apply()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HuokeApp() {
+    val context = LocalContext.current
+    val leads = remember { mutableStateListOf<Lead>().apply { addAll(loadLeads(context)) } }
+    var tab by remember { mutableIntStateOf(0) }
+    var showAdd by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Lead?>(null) }
+    var query by remember { mutableStateOf("") }
+    var directionFilter by remember { mutableStateOf("全部") }
+    var productFilter by remember { mutableStateOf("全部") }
+    var levelFilter by remember { mutableStateOf("全部") }
+    var keywords by remember {
+        mutableStateOf(context.getSharedPreferences("huoke_local", 0)
+            .getString("keywords", "黄金回收,黄金出售,黄金求购,金条,白银回收,白银出售,白银求购,银条") ?: "")
+    }
+    MaterialTheme(colorScheme = lightColorScheme(primary = Ink, secondary = Gold, background = Canvas, surface = Color.White, onPrimary = Color.White, onSurface = Ink)) {
+        Scaffold(
+            containerColor = Canvas,
+            topBar = {
+                Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(38.dp).background(Ink, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                        Text("货", color = Gold, fontWeight = FontWeight.Bold, fontSize = 21.sp)
+                    }
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("货客", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+                        Text("黄金 · 白银意向客户管理", fontSize = 11.sp, color = Muted)
+                    }
+                    Surface(color = Color(0xFFFFF4E5), shape = CircleShape) {
+                        Text("本地模式", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = Color(0xFF9A682A), fontSize = 11.sp)
+                    }
+                }
+            },
+            bottomBar = {
+                NavigationBar(containerColor = Color.White) {
+                    listOf("总览", "客户", "采集", "设置").forEachIndexed { index, label ->
+                        NavigationBarItem(selected = tab == index, onClick = { tab = index },
+                            icon = { Text(listOf("⌂", "▤", "⌕", "⚙")[index], fontSize = 19.sp) },
+                            label = { Text(label, fontSize = 11.sp) })
+                    }
+                }
+            },
+            floatingActionButton = {
+                if (tab == 1) FloatingActionButton(onClick = { showAdd = true }, containerColor = Ink, contentColor = Gold) {
+                    Text("+", fontSize = 27.sp)
+                }
+            }
+        ) { padding ->
+            when (tab) {
+                0 -> HomeScreen(leads, Modifier.padding(padding), { tab = 1 }, { showAdd = true })
+                1 -> LeadsScreen(leads, query, { query = it }, directionFilter, { directionFilter = it },
+                    productFilter, { productFilter = it }, levelFilter, { levelFilter = it }, Modifier.padding(padding)) { selected = it }
+                2 -> CollectionScreen(keywords, { keywords = it; context.getSharedPreferences("huoke_local", 0).edit().putString("keywords", it).apply() }, Modifier.padding(padding))
+                else -> SettingsScreen(leads, Modifier.padding(padding))
+            }
+        }
+    }
+    if (showAdd) AddLeadDialog(onDismiss = { showAdd = false }) { lead ->
+        leads.add(0, lead); saveLeads(context, leads); showAdd = false
+    }
+    selected?.let { lead ->
+        LeadDetailDialog(lead, { selected = null }) { status ->
+            val index = leads.indexOfFirst { it.id == lead.id }
+            if (index >= 0) { leads[index] = leads[index].copy(status = status); saveLeads(context, leads) }
+            selected = null
+        }
+    }
+}
+
+@Composable
+private fun PageTitle(title: String, subtitle: String) {
+    Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 12.dp)) {
+        Text(title, fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Spacer(Modifier.height(4.dp)); Text(subtitle, fontSize = 12.sp, color = Muted)
+    }
+}
+
+@Composable
+private fun HomeScreen(leads: List<Lead>, modifier: Modifier, onOpenLeads: () -> Unit, onAdd: () -> Unit) {
+    val high = leads.count { it.level == "高意向" }
+    val pending = leads.count { it.status == "待跟进" }
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        PageTitle("客户总览", "只管理明确表达黄金、白银买卖需求的线索")
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            MetricCard("客户总数", leads.size.toString(), "已保存线索", Modifier.weight(1f), Ink)
+            MetricCard("高意向", high.toString(), "明确交易需求", Modifier.weight(1f), Green)
+            MetricCard("待跟进", pending.toString(), "尚未联系", Modifier.weight(1f), Gold)
+        }
+        Spacer(Modifier.height(18.dp))
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp), colors = CardDefaults.cardColors(containerColor = Ink), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(18.dp)) {
+                Text("货客工作台", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("先建立客户管理与筛选流程，平台数据接入在下一阶段启用。", color = Color(0xFFD5DDE3), fontSize = 12.sp)
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onOpenLeads, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)) { Text("查看客户") }
+                    OutlinedButton(onClick = onAdd, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text("手动录入") }
+                }
+            }
+        }
+        PageTitle("客户方向", "按真实表达的交易方向分别管理")
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DirectionCard("买入黄金 / 白银", leads.count { it.direction == "买入" }, Modifier.weight(1f))
+            DirectionCard("卖出黄金 / 白银", leads.count { it.direction == "卖出" }, Modifier.weight(1f))
+        }
+        PageTitle("最近线索", "新保存的客户会显示在这里")
+        if (leads.isEmpty()) EmptyState("暂无线索", "接入数据前，可以先手动录入客户资料。")
+        else leads.take(3).forEach { LeadRow(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {} }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun MetricCard(title: String, value: String, hint: String, modifier: Modifier, accent: Color) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
+        Column(Modifier.padding(11.dp)) {
+            Text(title, fontSize = 11.sp, color = Muted); Spacer(Modifier.height(8.dp))
+            Text(value, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = accent)
+            Text(hint, fontSize = 9.sp, color = Muted, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun DirectionCard(title: String, count: Int, modifier: Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
+        Column(Modifier.padding(15.dp)) {
+            Text(title, fontSize = 12.sp, color = Muted); Spacer(Modifier.height(8.dp))
+            Text(count.toString(), fontSize = 23.sp, color = Ink, fontWeight = FontWeight.Bold)
+            Text("条线索", fontSize = 10.sp, color = Muted)
+        }
+    }
+}
+
+@Composable
+private fun LeadsScreen(
+    leads: List<Lead>, query: String, onQuery: (String) -> Unit,
+    direction: String, onDirection: (String) -> Unit, product: String, onProduct: (String) -> Unit,
+    level: String, onLevel: (String) -> Unit, modifier: Modifier, onSelect: (Lead) -> Unit
+) {
+    val filtered = leads.filter {
+        (query.isBlank() || it.content.contains(query, true) || it.nickname.contains(query, true)) &&
+        (direction == "全部" || it.direction == direction) &&
+        (product == "全部" || it.product == product) && (level == "全部" || it.level == level)
+    }
+    Column(modifier.fillMaxSize()) {
+        PageTitle("客户线索", "搜索、筛选并管理黄金和白银交易意向")
+        OutlinedTextField(query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            placeholder = { Text("搜索昵称、评论内容") }, singleLine = true, shape = RoundedCornerShape(13.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("全部", "买入", "卖出").forEach { FilterChip(direction == it, { onDirection(it) }, label = { Text(it) }) }
+            listOf("全部", "黄金", "白银").forEach { FilterChip(product == it, { onProduct(it) }, label = { Text(it) }) }
+            listOf("全部", "高意向", "中意向").forEach { FilterChip(level == it, { onLevel(it) }, label = { Text(it) }) }
+        }
+        Text("共 ${filtered.size} 条线索", Modifier.padding(horizontal = 18.dp, vertical = 3.dp), color = Muted, fontSize = 11.sp)
+        if (filtered.isEmpty()) EmptyState("没有匹配的客户", if (leads.isEmpty()) "目前还没有真实客户数据。" else "试试调整搜索词或筛选条件。")
+        else LazyColumn(contentPadding = PaddingValues(bottom = 90.dp)) {
+            items(filtered, key = { it.id }) { lead -> LeadRow(lead, Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) { onSelect(lead) } }
+        }
+    }
+}
+
+@Composable
+private fun LeadRow(lead: Lead, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Card(modifier.fillMaxWidth().clickable { onClick() }, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(lead.nickname.ifBlank { "未填写昵称" }, Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Surface(color = if (lead.level == "高意向") Color(0xFFE6F4EE) else Color(0xFFFFF2DF), shape = CircleShape) {
+                    Text(lead.level, Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = if (lead.level == "高意向") Green else Color(0xFF9A682A), fontSize = 10.sp)
+                }
+            }
+            Spacer(Modifier.height(7.dp)); Text("${lead.platform} · ${lead.product} · ${lead.direction}", color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(5.dp)); Text(lead.content, color = Ink, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(lead.status, color = Gold, fontSize = 10.sp); Spacer(Modifier.weight(1f))
+                Text(formatTime(lead.createdAt), color = Muted, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, modifier: Modifier) {
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember(keywords) { mutableStateOf(keywords) }
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        PageTitle("采集任务", "管理关键词与平台接入状态")
+        PlatformCard("抖音", "关键词公开视频与评论", "待接入", "数据接口阶段启用")
+        PlatformCard("快手", "按平台实际开放能力接入", "待接入", "不显示虚构采集结果")
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("意向关键词", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = Ink)
+                    TextButton(onClick = { editing = true; draft = keywords }) { Text("编辑") }
+                }
+                Text(keywords.split(",").filter { it.isNotBlank() }.joinToString("  ·  "), color = Muted, fontSize = 12.sp, lineHeight = 21.sp)
+                Spacer(Modifier.height(10.dp))
+                Text("筛选范围：黄金 / 白银；买入 / 卖出；高意向 / 中意向。新闻、行情闲聊及无明确交易意图的内容不进入客户列表。", color = Ink, fontSize = 11.sp, lineHeight = 18.sp)
+            }
+        }
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8EC)), shape = RoundedCornerShape(14.dp)) {
+            Text("当前为软件基础版本。平台连接完成并通过真实数据测试后，采集任务才会启用；这里不会用演示数据冒充真实客户。", Modifier.padding(15.dp), color = Color(0xFF805A2D), fontSize = 12.sp, lineHeight = 19.sp)
+        }
+    }
+    if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("编辑关键词") },
+        text = { OutlinedTextField(draft, { draft = it }, label = { Text("用英文逗号分隔") }, minLines = 4) },
+        confirmButton = { TextButton(onClick = { onKeywords(draft); editing = false }) { Text("保存") } },
+        dismissButton = { TextButton(onClick = { editing = false }) { Text("取消") } })
+}
+
+@Composable
+private fun PlatformCard(name: String, detail: String, status: String, note: String) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
+        Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).background(Color(0xFFF0F2F5), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Text(if (name == "抖音") "抖" else "快", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, color = Ink, fontWeight = FontWeight.Bold)
+                Text(detail, color = Muted, fontSize = 11.sp); Text(note, color = Muted, fontSize = 10.sp)
+            }
+            Surface(color = Color(0xFFFFF2DF), shape = CircleShape) {
+                Text(status, Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = Color(0xFF98672D), fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(leads: List<Lead>, modifier: Modifier) {
+    val context = LocalContext.current
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        PageTitle("设置", "本机数据与软件信息")
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("数据管理", fontWeight = FontWeight.Bold, color = Ink); Spacer(Modifier.height(8.dp))
+                Text("当前保存在本机：${leads.size} 条客户线索。", color = Muted, fontSize = 12.sp); Spacer(Modifier.height(12.dp))
+                Button(onClick = {
+                    val header = "平台,品类,方向,意向等级,昵称,内容,原始链接,跟进状态,时间"
+                    val rows = leads.map { l ->
+                        listOf(l.platform, l.product, l.direction, l.level, l.nickname, l.content, l.link, l.status, formatTime(l.createdAt))
+                            .joinToString(",") { "\"" + it.replace("\"", "\"\"") + "\"" }
+                    }
+                    val csv = (listOf(header) + rows).joinToString("\n")
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/csv"; putExtra(Intent.EXTRA_SUBJECT, "货客客户线索"); putExtra(Intent.EXTRA_TEXT, csv)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "导出客户线索"))
+                }, colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("导出客户 CSV") }
+            }
+        }
+        Card(Modifier.fillMaxWidth().padding(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("货客 1.0.0", color = Ink, fontWeight = FontWeight.Bold)
+                Text("黄金、白银意向客户管理工具", color = Muted, fontSize = 12.sp)
+                Text("数据源连接状态以实际平台授权和测试结果为准。", color = Muted, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddLeadDialog(onDismiss: () -> Unit, onSave: (Lead) -> Unit) {
+    var platform by remember { mutableStateOf("抖音") }
+    var product by remember { mutableStateOf("黄金") }
+    var direction by remember { mutableStateOf("买入") }
+    var level by remember { mutableStateOf("高意向") }
+    var nickname by remember { mutableStateOf("") }
+    var content by remember { mutableStateOf("") }
+    var link by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("录入客户线索") },
+        text = {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                Text("平台", color = Muted, fontSize = 11.sp); ChoiceRow(listOf("抖音", "快手"), platform) { platform = it }
+                Text("品类", color = Muted, fontSize = 11.sp); ChoiceRow(listOf("黄金", "白银"), product) { product = it }
+                Text("交易方向", color = Muted, fontSize = 11.sp); ChoiceRow(listOf("买入", "卖出"), direction) { direction = it }
+                Text("意向等级", color = Muted, fontSize = 11.sp); ChoiceRow(listOf("高意向", "中意向"), level) { level = it }
+                OutlinedTextField(nickname, { nickname = it }, label = { Text("用户昵称（选填）") }, singleLine = true)
+                OutlinedTextField(content, { content = it }, label = { Text("明确表达的意向内容") }, minLines = 3)
+                OutlinedTextField(link, { link = it }, label = { Text("原始视频/评论链接（选填）") }, singleLine = true)
+            }
+        },
+        confirmButton = { TextButton(enabled = content.isNotBlank(), onClick = {
+            onSave(Lead(System.currentTimeMillis().toString(), platform, product, direction, level,
+                nickname.trim(), content.trim(), link.trim(), "待跟进", System.currentTimeMillis()))
+        }) { Text("保存") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+}
+
+@Composable
+private fun ChoiceRow(options: List<String>, selected: String, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { option -> FilterChip(selected == option, { onSelect(option) }, label = { Text(option, fontSize = 11.sp) }) }
+    }
+}
+
+@Composable
+private fun LeadDetailDialog(lead: Lead, onDismiss: () -> Unit, onStatus: (String) -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(lead.nickname.ifBlank { "客户详情" }) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${lead.platform} · ${lead.product} · ${lead.direction} · ${lead.level}", color = Gold, fontSize = 12.sp)
+                Text(lead.content, color = Ink, fontSize = 13.sp)
+                if (lead.link.isNotBlank()) Text(lead.link, color = Muted, fontSize = 10.sp)
+                Text("当前状态：${lead.status}", color = Muted, fontSize = 11.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onStatus(if (lead.status == "已跟进") "待跟进" else "已跟进") }) { Text(if (lead.status == "已跟进") "标记待跟进" else "标记已跟进") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
+}
+
+@Composable
+private fun EmptyState(title: String, detail: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 42.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(58.dp).background(Color(0xFFE8EDF1), CircleShape), contentAlignment = Alignment.Center) {
+            Text("客", color = Muted, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(12.dp)); Text(title, color = Ink, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(5.dp)); Text(detail, color = Muted, fontSize = 11.sp)
+    }
+}
+
+private fun formatTime(time: Long): String = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(time))
