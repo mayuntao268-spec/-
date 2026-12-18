@@ -226,16 +226,36 @@ def test_intent_classifier_excludes_sell_market_and_unrelated_comments():
     assert classify_comment("黄金是什么？科普一下")["intent_type"] == "irrelevant"
 
 
-def test_keyword_search_requires_comment_scope():
+def test_keyword_comment_scope_is_not_mistaken_for_user_oauth_scope(monkeypatch):
     import app as app_module
     app_module.save_token(
         "douyin",
         {"access_token":"user-token","expires_in":3600,"scope":["video.search"],"open_id":"open-1"},
     )
-    response = client.get("/api/douyin/keyword-comments?keyword=金条", headers=AUTH)
-    assert response.status_code == 403
-    assert "video.search.comment" in response.text
+    async def fake_app_token():
+        return "app-token"
+    monkeypatch.setattr(app_module, "_douyin_app_token", fake_app_token)
 
+    class FakeResponse:
+        status_code = 200
+        @staticmethod
+        def json():
+            return {"data":{"error_code":0,"cursor":0,"has_more":False,"list":[]}}
+
+    class FakeAsyncClient:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def get(self, url, params=None, headers=None):
+            assert url.endswith("/video/search/")
+            assert headers["access-token"] == "user-token"
+            return FakeResponse()
+
+    monkeypatch.setattr(app_module.httpx, "AsyncClient", lambda **kwargs: FakeAsyncClient())
+    response = client.get("/api/douyin/keyword-comments?keyword=金条", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["checked_videos"] == 0
 
 def test_social_comment_intake_discards_non_buyer_comments():
     response = client.post(
