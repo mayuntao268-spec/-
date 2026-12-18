@@ -125,17 +125,21 @@ def health(): return {"ok":True,"service":"huoke-api","version":"0.1.0"}
 @app.get("/oauth/{platform}/start")
 async def oauth_start(platform:str):
     state=state_for(platform)
+    if APP_BASE_URL.startswith("http://localhost") or APP_BASE_URL.endswith("localhost:8000"):
+        raise HTTPException(503,"服务端公网 HTTPS 地址尚未配置，暂不能发起账号登录")
     if platform=="douyin":
-        client=cfg("DOUYIN_CLIENT_KEY"); scopes=cfg("DOUYIN_SCOPES")
-        if not client: raise HTTPException(503,"缺少 DOUYIN_CLIENT_KEY")
+        client=cfg("DOUYIN_CLIENT_KEY"); client_secret=cfg("DOUYIN_CLIENT_SECRET"); scopes=cfg("DOUYIN_SCOPES")
+        if not client or not client_secret:
+            raise HTTPException(503,"抖音应用凭证未配置：需要 DOUYIN_CLIENT_KEY 和 DOUYIN_CLIENT_SECRET")
         url="https://open.douyin.com/platform/oauth/connect?"+urlencode({"client_key":client,"response_type":"code","scope":scopes,"redirect_uri":APP_BASE_URL+"/oauth/douyin/callback","state":state})
     elif platform=="kuaishou":
-        appid=cfg("KUAISHOU_APP_ID"); scopes=cfg("KUAISHOU_SCOPES","user_info")
-        if not appid: raise HTTPException(503,"缺少 KUAISHOU_APP_ID")
+        appid=cfg("KUAISHOU_APP_ID"); app_secret=cfg("KUAISHOU_APP_SECRET"); scopes=cfg("KUAISHOU_SCOPES","user_info")
+        if not appid or not app_secret:
+            raise HTTPException(503,"快手应用凭证未配置：需要 KUAISHOU_APP_ID 和 KUAISHOU_APP_SECRET")
         url="https://open.kuaishou.com/oauth2/authorize?"+urlencode({"app_id":appid,"scope":scopes,"response_type":"code","ua":"pc","redirect_uri":APP_BASE_URL+"/oauth/kuaishou/callback","state":state})
     elif platform=="zoho":
-        client=cfg("ZOHO_CLIENT_ID"); scopes=cfg("ZOHO_SCOPES","ZohoCRM.modules.leads.CREATE,ZohoCRM.modules.leads.UPDATE")
-        if not client: raise HTTPException(503,"缺少 ZOHO_CLIENT_ID")
+        client=cfg("ZOHO_CLIENT_ID"); client_secret=cfg("ZOHO_CLIENT_SECRET"); scopes=cfg("ZOHO_SCOPES","ZohoCRM.modules.leads.CREATE,ZohoCRM.modules.leads.UPDATE")
+        if not client or not client_secret: raise HTTPException(503,"缺少 ZOHO_CLIENT_ID / ZOHO_CLIENT_SECRET")
         url=cfg("ZOHO_ACCOUNTS_URL","https://accounts.zoho.com")+"/oauth/v2/auth?"+urlencode({"scope":scopes,"client_id":client,"response_type":"code","access_type":"offline","prompt":"consent","redirect_uri":APP_BASE_URL+"/oauth/zoho/callback","state":state})
     else: raise HTTPException(404,"未知平台")
     return RedirectResponse(url)
