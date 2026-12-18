@@ -18,3 +18,15 @@ services:
         value: ""
       - key: DATABASE_URL
         value: sqlite:///./huoke.db
+      - key: DOUYIN_CLIENT_KEY
+        sync: false
+      - key: DOUYIN_CLIENT_SECRET
+        sync: false
+      - key: DOUYIN_SCOPES
+        value: ""
+      - key: KUAISHOU_APP_ID
+        sync: false
+      - key: KUAISHOU_APP_SECRET
+        sync: false
+      - key: KUAISHOU_SCOPES
+        value: user_info
