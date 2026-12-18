@@ -107,6 +107,42 @@ private suspend fun fetchServerLeads(baseUrl: String, apiKey: String): List<Lead
     } finally { connection.disconnect() }
 }
 
+
+private suspend fun fetchPlatformStatus(baseUrl: String, apiKey: String): JSONObject = withContext(Dispatchers.IO) {
+    val connection = URL(baseUrl.trimEnd('/') + "/api/status").openConnection() as HttpURLConnection
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 12000
+        connection.readTimeout = 20000
+        connection.setRequestProperty("Authorization", "Bearer $apiKey")
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        if (code !in 200..299) throw IllegalStateException("接口返回 $code：" + body.take(180))
+        JSONObject(body)
+    } finally { connection.disconnect() }
+}
+
+private suspend fun runPlatformCollection(baseUrl: String, apiKey: String, platform: String, keywords: String): JSONObject = withContext(Dispatchers.IO) {
+    val path = if (platform == "douyin") "/api/collect/douyin" else "/api/collect/kuaishou"
+    val connection = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
+    try {
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.connectTimeout = 15000
+        connection.readTimeout = 90000
+        connection.setRequestProperty("Authorization", "Bearer $apiKey")
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        val payload = if (platform == "douyin") JSONObject().put("keywords", JSONArray(keywords.split(",").map { it.trim() }.filter { it.isNotBlank() })) else JSONObject()
+        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        if (code !in 200..299) throw IllegalStateException("接口返回 $code：" + body.take(220))
+        JSONObject(body)
+    } finally { connection.disconnect() }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HuokeApp() {
@@ -319,8 +355,10 @@ private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, mod
     var serverDraft by remember { mutableStateOf(apiBaseUrl) }
     var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
     var apiKeyDraft by remember { mutableStateOf(apiKey) }
-    var syncing by remember { mutableStateOf(false) }
-    var syncMessage by remember { mutableStateOf("尚未同步") }
+    var busy by remember { mutableStateOf(false) }
+    var syncMessage by remember { mutableStateOf("先检查账号登录状态") }
+    var douyinStatus by remember { mutableStateOf("未检查") }
+    var kuaishouStatus by remember { mutableStateOf("未检查") }
     val scope = rememberCoroutineScope()
     var draft by remember(keywords) { mutableStateOf(keywords) }
 
@@ -328,41 +366,85 @@ private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, mod
         val base = apiBaseUrl.trim().trimEnd('/')
         if (base.isBlank()) {
             serverDraft = apiBaseUrl
+            apiKeyDraft = apiKey
             editingServer = true
             return
         }
         try {
-            val url = "$base/oauth/$platform/start"
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$base/oauth/$platform/start")))
         } catch (_: Exception) {
             Toast.makeText(context, "无法打开授权页面，请检查服务地址", Toast.LENGTH_LONG).show()
         }
     }
 
+    fun checkAccounts() {
+        if (apiBaseUrl.isBlank() || apiKey.isBlank()) {
+            syncMessage = "先设置接口服务地址和 API 密钥"
+            return
+        }
+        busy = true
+        syncMessage = "正在检查抖音、快手登录状态…"
+        scope.launch {
+            try {
+                val status = fetchPlatformStatus(apiBaseUrl, apiKey)
+                douyinStatus = if (status.optJSONObject("douyin")?.optBoolean("authorized") == true) "已登录" else "未登录"
+                kuaishouStatus = if (status.optJSONObject("kuaishou")?.optBoolean("authorized") == true) "已登录" else "未登录"
+                syncMessage = "账号状态已更新"
+            } catch (e: Exception) {
+                syncMessage = "检查失败：" + (e.message ?: "连接错误").take(120)
+            } finally { busy = false }
+        }
+    }
+
+    fun collect(platform: String) {
+        if (apiBaseUrl.isBlank() || apiKey.isBlank()) {
+            syncMessage = "先设置接口服务地址和 API 密钥"
+            return
+        }
+        busy = true
+        syncMessage = if (platform == "douyin") "正在搜索抖音视频并读取评论…" else "正在测试快手评论采集通道…"
+        scope.launch {
+            try {
+                val result = runPlatformCollection(apiBaseUrl, apiKey, platform, keywords)
+                if (platform == "douyin") {
+                    syncMessage = "抖音扫描完成：检查视频 ${result.optInt("videos_checked")} 个，匹配评论 ${result.optInt("comments_matched")} 条，入库 ${result.optInt("leads_saved")} 条"
+                } else {
+                    syncMessage = result.optString("message", "快手采集通道已测试")
+                }
+                try {
+                    val incoming = fetchServerLeads(apiBaseUrl, apiKey)
+                    onServerLeads(incoming)
+                } catch (_: Exception) { }
+            } catch (e: Exception) {
+                syncMessage = "采集测试失败：" + (e.message ?: "接口错误").take(180)
+            } finally { busy = false }
+        }
+    }
+
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        PageTitle("采集任务", "读取服务端已筛选的黄金白银客户线索")
+        PageTitle("采集任务", "登录账号后，直接测试搜索和评论采集")
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
             Column(Modifier.padding(15.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("客户线索同步", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = Ink)
-                    Button(enabled = !syncing && apiBaseUrl.isNotBlank() && apiKey.isNotBlank(), onClick = {
-                        syncing = true
-                        syncMessage = "正在读取服务端客户…"
+                Text("账号与采集测试", fontWeight = FontWeight.Bold, color = Ink)
+                Spacer(Modifier.height(8.dp))
+                Text("抖音：$douyinStatus    快手：$kuaishouStatus", color = Muted, fontSize = 12.sp)
+                Text(syncMessage, color = Ink, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = { checkAccounts() }) { Text("检查登录") }
+                    Button(enabled = !busy, onClick = {
+                        busy = true
                         scope.launch {
                             try {
                                 val result = fetchServerLeads(apiBaseUrl, apiKey)
                                 onServerLeads(result)
-                                syncMessage = "同步完成：服务端返回 ${result.size} 条合格线索"
-                            } catch (e: Exception) {
-                                syncMessage = "同步失败：" + (e.message ?: "连接错误").take(100)
-                            } finally { syncing = false }
+                                syncMessage = "客户刷新完成：${result.size} 条"
+                            } catch (e: Exception) { syncMessage = "刷新失败：" + (e.message ?: "连接错误").take(100) }
+                            finally { busy = false }
                         }
-                    }, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Gold)) {
-                        Text(if (syncing) "读取中" else "刷新客户")
-                    }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Gold)) { Text("刷新客户") }
                 }
-                Text(syncMessage, color = Muted, fontSize = 11.sp)
-                if (syncing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         }
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
@@ -374,8 +456,8 @@ private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, mod
                 Text(apiBaseUrl.ifBlank { "尚未配置货客接口服务" }, color = Muted, fontSize = 11.sp)
             }
         }
-        PlatformConnectCard("抖音", "授权后读取平台实际开放的作品/评论数据", { authorize("douyin") })
-        PlatformConnectCard("快手", "授权后启用平台实际开放的事件或线索数据", { authorize("kuaishou") })
+        PlatformConnectCard("抖音", "先登录账号，再点测试采集", douyinStatus, { authorize("douyin") }, { collect("douyin") }, busy)
+        PlatformConnectCard("快手", "先登录账号，再点测试采集", kuaishouStatus, { authorize("kuaishou") }, { collect("kuaishou") }, busy)
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -386,9 +468,6 @@ private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, mod
                 Spacer(Modifier.height(10.dp))
                 Text("只保留明确购买、求购、询价或议价的黄金/白银客户；出售、回收、行情闲聊及无关内容排除。", color = Ink, fontSize = 11.sp, lineHeight = 18.sp)
             }
-        }
-        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8EC)), shape = RoundedCornerShape(14.dp)) {
-            Text("说明：点击授权会打开平台官方授权页面。账号登录成功不代表已获得评论读取权限；真实采集还取决于接口服务配置及平台实际授予的权限。", Modifier.padding(15.dp), color = Color(0xFF805A2D), fontSize = 12.sp, lineHeight = 19.sp)
         }
     }
     if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("编辑关键词") },
@@ -402,36 +481,36 @@ private fun CollectionScreen(keywords: String, onKeywords: (String) -> Unit, mod
         } },
         confirmButton = { TextButton(onClick = {
             val value = serverDraft.trim().trimEnd('/')
-            if (value.startsWith("https://")) {
+            if (value.startsWith("https://") && apiKeyDraft.isNotBlank()) {
                 apiBaseUrl = value
-                if (apiKeyDraft.isBlank()) {
-                    Toast.makeText(context, "请输入服务端 API 密钥", Toast.LENGTH_SHORT).show()
-                    return@TextButton
-                }
                 apiKey = apiKeyDraft.trim()
                 prefs.edit().putString("api_base_url", value).putString("api_key", apiKey).apply()
                 editingServer = false
-            } else {
-                Toast.makeText(context, "请输入有效的 HTTPS 服务地址", Toast.LENGTH_SHORT).show()
-            }
+                checkAccounts()
+            } else Toast.makeText(context, "请输入 HTTPS 服务地址和 API 密钥", Toast.LENGTH_SHORT).show()
         }) { Text("保存") } },
         dismissButton = { TextButton(onClick = { editingServer = false }) { Text("取消") } })
 }
 
 @Composable
-private fun PlatformConnectCard(name: String, detail: String, onAuthorize: () -> Unit) {
+private fun PlatformConnectCard(name: String, detail: String, status: String, onAuthorize: () -> Unit, onCollect: () -> Unit, busy: Boolean) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
-        Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).background(Color(0xFFF0F2F5), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                Text(if (name == "抖音") "抖" else "快", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Column(Modifier.padding(15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).background(Color(0xFFF0F2F5), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Text(if (name == "抖音") "抖" else "快", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(name, color = Ink, fontWeight = FontWeight.Bold)
+                    Text(detail, color = Muted, fontSize = 11.sp)
+                }
+                Text(status, color = if (status == "已登录") Green else Muted, fontSize = 11.sp)
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(name, color = Ink, fontWeight = FontWeight.Bold)
-                Text(detail, color = Muted, fontSize = 11.sp)
-            }
-            Button(onClick = onAuthorize, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Gold)) {
-                Text("开始授权", fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = !busy, onClick = onAuthorize) { Text("登录账号") }
+                Button(enabled = !busy && status == "已登录", onClick = onCollect, colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Gold)) { Text("测试采集") }
             }
         }
     }
