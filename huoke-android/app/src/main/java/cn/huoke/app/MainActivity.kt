@@ -87,7 +87,7 @@ fun HuokeApp() {
     var levelFilter by remember { mutableStateOf("全部") }
     var keywords by remember {
         mutableStateOf(context.getSharedPreferences("huoke_local", 0)
-            .getString("keywords", "黄金回收,黄金出售,黄金求购,金条,白银回收,白银出售,白银求购,银条") ?: "")
+            .getString("keywords", "黄金求购,购买黄金,买金条,金条求购,黄金多少钱一克,白银求购,购买白银,买银条,银条求购,白银多少钱一克") ?: "")
     }
     MaterialTheme(colorScheme = lightColorScheme(primary = Ink, secondary = Gold, background = Canvas, surface = Color.White, onPrimary = Color.White, onSurface = Ink)) {
         Scaffold(
