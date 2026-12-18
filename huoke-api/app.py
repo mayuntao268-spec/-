@@ -171,7 +171,8 @@ async def oauth_callback(platform:str,code:str="",state:str="",error:str="",acco
             if payload.get("api_domain"): payload["api_domain"]=payload["api_domain"].rstrip("/")
         else: raise HTTPException(404,"未知平台")
     save_token(platform,payload,accounts_server if platform=="zoho" else "")
-    return {"ok":True,"platform":platform,"message":"授权凭证已加密保存","scopes":payload.get("scopes",payload.get("scope",[]))}
+    # Return to Android only after OAuth state validation and token persistence succeed.
+    return RedirectResponse("huoke://oauth?platform="+platform+"&status=success", status_code=302)
 
 @app.post("/oauth/{platform}/refresh")
 async def oauth_refresh(platform:str):
