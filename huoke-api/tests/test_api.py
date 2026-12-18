@@ -516,6 +516,12 @@ def test_oauth_invalid_state_returns_to_android_without_saving_token():
 
 def test_oauth_missing_code_returns_to_android_without_saving_token():
     from app import Session as _Session
+    db = _Session()
+    try:
+        from app import Token
+        before = db.query(Token).filter_by(platform="zoho").count()
+    finally:
+        db.close()
     response = client.get(
         "/oauth/zoho/callback",
         params={"state": "missing-code"},
@@ -525,7 +531,6 @@ def test_oauth_missing_code_returns_to_android_without_saving_token():
     assert response.headers["location"] == "huoke://oauth?platform=zoho&status=error"
     db = _Session()
     try:
-        from app import Token
-        assert db.query(Token).filter_by(platform="zoho").count() == 0
+        assert db.query(Token).filter_by(platform="zoho").count() == before
     finally:
         db.close()
