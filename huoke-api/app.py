@@ -723,3 +723,168 @@ async def search_douyin_keyword_comments(
         "comments": results,
         "note": "仅搜索平台审核通过的关键词及近一天公开视频；评论昵称/作品链接以官方接口实际返回字段为准。",
     }
+
+
+# --- AnyData public-content search adapter ---
+from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+
+def _anydata_api_key():
+    key = cfg("ANYDATA_API_KEY")
+    if not key:
+        raise HTTPException(503, "缺少 ANYDATA_API_KEY；请先配置公开内容数据服务密钥")
+    return key
+
+async def _anydata_get(path, params):
+    key = _anydata_api_key()
+    async with httpx.AsyncClient(timeout=60) as client:
+        resp = await client.get(
+            "https://api.getanydata.com/v1/" + path,
+            params=params,
+            headers={"Authorization": "Bearer " + key},
+        )
+    try:
+        body = resp.json()
+    except ValueError:
+        raise HTTPException(502, "公开内容数据接口返回非 JSON")
+    if resp.status_code >= 400 or body.get("code") != "ok":
+        raise HTTPException(502, "公开内容数据接口失败: " + _json.dumps({
+            "status": resp.status_code, "code": body.get("code"),
+            "message": body.get("message"), "charged": body.get("charged"),
+        }, ensure_ascii=False))
+    return body
+
+def _anydata_time(value):
+    if not value:
+        return None
+    try:
+        parsed = _dt.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=_tz.utc)
+        return parsed.astimezone(_tz.utc)
+    except (ValueError, TypeError):
+        return None
+
+@app.get("/api/public-search/buyer-comments")
+async def search_public_buyer_comments(
+    platform: str = Query(pattern="^(douyin|kuaishou)$"),
+    keyword: str = Query(min_length=1, max_length=40),
+    within_seconds: int = Query(default=3600, ge=60, le=86400),
+    video_pages: int = Query(default=1, ge=1, le=2),
+    comment_pages: int = Query(default=2, ge=1, le=3),
+    max_videos: int = Query(default=5, ge=1, le=10),
+    authorization: str | None = Header(default=None),
+):
+    """Search public videos, read their first-level comments, and retain recent gold/silver buyers only.
+    Calls are billed by the configured data provider; hard limits bound each scan.
+    """
+    secret_ready()
+    if authorization != f"Bearer {INBOUND}":
+        raise HTTPException(401, "Unauthorized")
+    _anydata_api_key()
+
+    search_path = "douyin/videos/search" if platform == "douyin" else "kuaishou/videos/search"
+    comment_path = "douyin/videos/comments/list" if platform == "douyin" else "kuaishou/videos/comments/list"
+    now = _dt.now(_tz.utc)
+    cutoff = now - _td(seconds=within_seconds)
+    videos, cursor, total_cost = [], None, 0.0
+    search_calls = 0
+
+    for _ in range(video_pages):
+        params = {"query": keyword, "sort": "latest", "view": "compact"}
+        if cursor:
+            params["cursor"] = cursor
+        if platform == "kuaishou":
+            params["published_within"] = "day"
+        body = await _anydata_get(search_path, params)
+        search_calls += 1
+        total_cost += float((body.get("meta", {}).get("billing", {}) or {}).get("amount") or 0)
+        videos.extend(body.get("data", {}).get("items", []) or [])
+        page = body.get("page", {}) or {}
+        cursor = page.get("next_cursor")
+        if not page.get("has_more") or not cursor:
+            break
+        if len(videos) >= max_videos:
+            break
+
+    videos = videos[:max_videos]
+    accepted, checked_comments, discarded = [], 0, 0
+    seen = set()
+    db = Session()
+    try:
+        for video in videos:
+            post_id = str(video.get("id") or "")
+            post_url = str(video.get("url") or "")
+            if not post_id:
+                continue
+            comment_cursor = None
+            for _ in range(comment_pages):
+                params = {"id": post_id, "view": "compact"}
+                if comment_cursor:
+                    params["cursor"] = comment_cursor
+                body = await _anydata_get(comment_path, params)
+                total_cost += float((body.get("meta", {}).get("billing", {}) or {}).get("amount") or 0)
+                rows = body.get("data", {}).get("items", []) or []
+                checked_comments += len(rows)
+                for comment in rows:
+                    text_value = str(comment.get("text") or "").strip()
+                    comment_id = str(comment.get("id") or "")
+                    published = _anydata_time(comment.get("published_at"))
+                    if not text_value or not published or published < cutoff or published > now:
+                        continue
+                    parsed = classify_comment(text_value)
+                    if parsed.get("intent_type") not in ("high_intent", "medium_intent") or parsed.get("intent_score", 0) < 70:
+                        discarded += 1
+                        continue
+                    author = comment.get("author") or {}
+                    stable_id = comment_id or hashlib.sha256(
+                        (platform + "|" + post_id + "|" + text_value + "|" + str(comment.get("published_at"))).encode("utf-8")
+                    ).hexdigest()
+                    if stable_id in seen:
+                        continue
+                    seen.add(stable_id)
+                    row = db.query(SocialLead).filter_by(platform=platform, platform_content_id=stable_id).first()
+                    if row is None:
+                        row = SocialLead(platform=platform, platform_content_id=stable_id)
+                        db.add(row)
+                    row.content_type = "comment"
+                    row.content_text = text_value
+                    row.author_platform_id = str(author.get("id") or "")
+                    row.author_nickname = str(author.get("name") or author.get("username") or "")
+                    row.author_profile_url = str(author.get("url") or author.get("profile_url") or "")
+                    row.post_id = post_id
+                    row.post_title = str(video.get("title") or video.get("text") or "")
+                    row.post_url = post_url
+                    row.product_terms = _json.dumps(parsed["product_terms"], ensure_ascii=False)
+                    row.quantity = parsed.get("quantity") or ""
+                    row.unit = parsed.get("unit") or ""
+                    row.price_mentioned = parsed.get("price_mentioned") or ""
+                    row.intent_type = parsed["intent_type"]
+                    row.intent_score = parsed["intent_score"]
+                    row.intent_reason = parsed["intent_reason"]
+                    accepted.append({
+                        "platform": platform, "comment_id": stable_id, "content": text_value,
+                        "published_at": comment.get("published_at"),
+                        "author_id": row.author_platform_id, "nickname": row.author_nickname,
+                        "author_url": row.author_profile_url, "post_id": post_id,
+                        "post_title": row.post_title, "post_url": post_url,
+                        "intent_type": row.intent_type, "intent_score": row.intent_score,
+                        "product_terms": parsed["product_terms"], "quantity": row.quantity,
+                        "unit": row.unit, "price_mentioned": row.price_mentioned,
+                    })
+                page = body.get("page", {}) or {}
+                comment_cursor = page.get("next_cursor")
+                if not page.get("has_more") or not comment_cursor:
+                    break
+        db.commit()
+    finally:
+        db.close()
+
+    return {
+        "ok": True, "platform": platform, "keyword": keyword,
+        "within_seconds": within_seconds, "checked_videos": len(videos),
+        "checked_comments": checked_comments, "qualified_leads": len(accepted),
+        "discarded_non_buyers": discarded, "search_calls": search_calls,
+        "provider_cost_usd": round(total_cost, 6),
+        "comments": accepted,
+        "coverage_note": "按供应商返回的公开视频和评论分页扫描；不是全站无遗漏，也不保证每条一小时内评论都能被平台排序返回。",
+    }
