@@ -17,7 +17,13 @@ INBOUND=os.getenv("INBOUND_API_KEY","").strip()
 if not SECRET or not ENC_KEY or not INBOUND:
     # App can boot for health checks, but protected integrations fail closed.
     pass
-fernet=Fernet(ENC_KEY.encode()) if ENC_KEY else None
+if ENC_KEY:
+    try:
+        fernet = Fernet(ENC_KEY.encode())
+    except Exception:
+        fernet = Fernet(base64.urlsafe_b64encode(hashlib.sha256(ENC_KEY.encode()).digest()))
+else:
+    fernet = None
 serializer=URLSafeTimedSerializer(SECRET or "development-only-change-me")
 DB=os.getenv("DATABASE_URL","sqlite:///./huoke.db")
 engine=create_engine(DB,connect_args={"check_same_thread":False} if DB.startswith("sqlite") else {})
