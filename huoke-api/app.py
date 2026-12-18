@@ -1,4 +1,4 @@
-import os, time, secrets, hashlib, json
+import os, time, secrets, hashlib, json, base64
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 import httpx
@@ -10,7 +10,7 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 from cryptography.fernet import Fernet
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
-APP_BASE_URL=os.getenv("APP_BASE_URL","http://localhost:8000").rstrip("/")
+APP_BASE_URL=(os.getenv("APP_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "http://localhost:8000").rstrip("/")
 SECRET=os.getenv("APP_SECRET_KEY","").strip()
 ENC_KEY=os.getenv("TOKEN_ENCRYPTION_KEY","").strip()
 INBOUND=os.getenv("INBOUND_API_KEY","").strip()
