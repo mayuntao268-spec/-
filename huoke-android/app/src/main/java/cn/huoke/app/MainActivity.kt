@@ -51,9 +51,27 @@ data class Lead(
 )
 
 class MainActivity : ComponentActivity() {
+    private val oauthEvent = mutableStateOf<String?>(null)
+
+    private fun readOAuthIntent(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "huoke" && uri.host == "oauth") {
+            val platform = uri.getQueryParameter("platform") ?: "平台"
+            val status = uri.getQueryParameter("status") ?: "unknown"
+            oauthEvent.value = if (status == "success") "$platform 授权凭证已保存，请检查登录状态" else "$platform 授权未完成"
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { HuokeApp() }
+        readOAuthIntent(intent)
+        setContent { HuokeApp(oauthEvent.value) { oauthEvent.value = null } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readOAuthIntent(intent)
     }
 }
 
@@ -145,8 +163,14 @@ private suspend fun runPlatformCollection(baseUrl: String, apiKey: String, platf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HuokeApp() {
+fun HuokeApp(oauthEvent: String? = null, onOAuthEventShown: () -> Unit = {}) {
     val context = LocalContext.current
+    LaunchedEffect(oauthEvent) {
+        if (!oauthEvent.isNullOrBlank()) {
+            Toast.makeText(context, oauthEvent, Toast.LENGTH_LONG).show()
+            onOAuthEventShown()
+        }
+    }
     val leads = remember { mutableStateListOf<Lead>().apply { addAll(loadLeads(context)) } }
     var tab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
